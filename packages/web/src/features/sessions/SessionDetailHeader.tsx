@@ -144,7 +144,9 @@ export function SessionDetailHeader(props: {
             <span className="session-source-badge">
               {props.detail.source === "claude"
                 ? props.tt("sourceClaude")
-                : props.tt("sourceCodex")}
+                : props.detail.source === "pi"
+                  ? props.tt("sourcePi")
+                  : props.tt("sourceCodex")}
             </span>
             {props.detail.lastAppliedAt ? (
               <span>{formatWhen(props.detail.lastAppliedAt, props.uiLanguage)}</span>

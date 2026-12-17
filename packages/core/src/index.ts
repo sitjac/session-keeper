@@ -4,6 +4,7 @@ export * from "./codex-state.js";
 export * from "./config.js";
 export * from "./database.js";
 export * from "./manager.js";
+export * from "./pi/index.js";
 export * from "./revision.js";
 export * from "./rollout.js";
 export * from "./session-index.js";

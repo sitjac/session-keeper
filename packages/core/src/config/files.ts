@@ -166,6 +166,7 @@ export async function loadEffectiveConfig(options?: {
     general: {
       codexHome: expandHome(effective.general.codexHome ?? DEFAULT_CONFIG.general.codexHome),
       claudeHome: expandHome(effective.general.claudeHome ?? DEFAULT_CONFIG.general.claudeHome),
+      piHome: expandHome(effective.general.piHome ?? DEFAULT_CONFIG.general.piHome),
       stateDir: explicitStateDir
         ? expandHome(explicitStateDir)
         : expandHome(`~/${DEFAULT_STATE_RELATIVE_PATH}`),

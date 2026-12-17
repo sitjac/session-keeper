@@ -1,8 +1,8 @@
 # 中文说明
 
-本项目是一个本地优先的会话管理器，用来浏览、重命名和删除本机 **Codex** 与 **Claude CLI** 会话，并让 UI 中的 session 名称和对应 CLI `/resume` 中看到的名称保持一致。
+本项目是一个本地优先的会话管理器，用来浏览、重命名和删除本机 **Codex**、**Claude CLI** 与 **Pi CLI** 会话，并让 UI 中的 session 名称和对应 CLI `/resume` 中看到的名称保持一致。
 
-当前版本聚焦在会话管理本身：推荐使用 Web UI 进行手动重命名、按工作区查看历史会话，以及阅读整理后的对话内容。两种来源的会话在同一列表统一展示，并带 `codex` / `claude` 来源标签。
+当前版本聚焦在会话管理本身：推荐使用 Web UI 进行手动重命名、按工作区查看历史会话，以及阅读整理后的对话内容。三种来源的会话在同一列表统一展示，并带 `codex` / `claude` / `pi` 来源标签。
 
 ![Language: TypeScript](https://img.shields.io/static/v1?label=Language&message=TypeScript&color=3178c6&style=flat-square)
 ![Node 20+](https://img.shields.io/static/v1?label=Node&message=20%2B&color=43853d&style=flat-square)
@@ -16,6 +16,7 @@
 - **手动重命名**：在会话详情顶部点击标题即可编辑，保存后立即刷新 UI。
 - **同步 Codex CLI**：重命名会写回 Codex 使用的 session 索引和本地状态，目标是让 Codex CLI `/resume` 中显示同一个名称。
 - **同步 Claude CLI**：重命名会向会话 jsonl 追加 `ai-title` 事件并更新 `history.jsonl` 的 `display`，让 Claude CLI `/resume` 显示同一个名称。
+- **同步 Pi CLI**：重命名会向会话 jsonl 追加 `session_info` 事件，让 Pi CLI `/resume` 显示同一个名称。
 - **删除 session**：在会话列表的更多菜单中删除会话，并同步清理本地索引和状态，避免 UI 数量和 CLI 侧数量不一致。
 - **阅读友好的 transcript**：会话内容按用户输入和 Codex 输出组织，屏蔽不必要的内部输入输出，阅读逻辑更接近 Codex CLI。
 
@@ -38,7 +39,7 @@ http://127.0.0.1:42110
 
 ## 基本使用
 
-1. 打开 Web UI 后，左侧会按工作区展示本机 Codex 与 Claude sessions。
+1. 打开 Web UI 后，左侧会按工作区展示本机 Codex、Claude 与 Pi sessions。
 2. 点击工作区名称可折叠或展开该工作区下的会话。
 3. 点击某个 session 后，右侧展示整理后的对话内容。
 4. 点击右侧顶部的 session 名称可直接重命名。
@@ -60,7 +61,12 @@ Claude CLI：
 - 向会话 jsonl 追加 `ai-title` 事件，覆盖显示的标题。
 - 更新 `~/.claude/history.jsonl` 中对应 session 的 `display` 字段。
 
-两种来源删除 session 时都会同步清理本地索引 / 历史记录、会话文件和项目自己的状态库记录。
+Pi CLI：
+
+- 向会话 jsonl 追加 `session_info` 事件，覆盖显示的标题。
+- 删除会话时直接删除对应的 `~/.pi/agent/sessions/**/*.jsonl` 文件。
+
+三种来源删除 session 时都会同步清理本地索引 / 历史记录、会话文件和项目自己的状态库记录。
 
 如果 UI 和 CLI 的显示不一致，优先检查该 session 是否来自同一个 workspace，以及本地状态文件是否可写。
 
@@ -74,6 +80,7 @@ npm run web
 npm run api
 npm run cli -- list
 npm run cli -- list --source claude
+npm run cli -- list --source pi
 npm run cli -- show --id <threadId>
 npm run cli -- rename --id <threadId> --name "新的 session 名称"
 ```

@@ -32,6 +32,12 @@ import { runCodexExecResume } from "./codex-runner.js";
 import { readCodexThreadStateSnapshot, updateCodexThreadTitle } from "./codex-state.js";
 import { loadConfigView, loadEffectiveConfig, writeUserConfig } from "./config.js";
 import { StateDatabase } from "./database.js";
+import {
+  appendPiSessionName,
+  discoverPiSessionFiles,
+  ingestPiFile,
+  parsePiTranscript,
+} from "./pi/index.js";
 import { buildSessionRevision } from "./revision.js";
 import type { ThreadNameUpdate } from "./rollout.js";
 import {
@@ -165,6 +171,8 @@ export class SessionKeeper {
     updatedSessions: 0,
     scannedClaudeFiles: 0,
     updatedClaudeSessions: 0,
+    scannedPiFiles: 0,
+    updatedPiSessions: 0,
   };
   private readonly activeSessionTurns = new Map<string, Promise<SessionMessageResponse>>();
   private readonly cwd: string;
@@ -344,11 +352,14 @@ export class SessionKeeper {
 
     this.db.updateOfficialNames(snapshot.latestByThreadId, preserveThreadIds);
     const claudeReport = await this.performClaudeScan();
+    const piReport = await this.performPiScan();
     return {
       scannedRollouts: rolloutFiles.length,
       updatedSessions,
       scannedClaudeFiles: claudeReport.scannedClaudeFiles,
       updatedClaudeSessions: claudeReport.updatedClaudeSessions,
+      scannedPiFiles: piReport.scannedPiFiles,
+      updatedPiSessions: piReport.updatedPiSessions,
     };
   }
 
@@ -413,6 +424,69 @@ export class SessionKeeper {
     return {
       scannedClaudeFiles: claudeFiles.length,
       updatedClaudeSessions,
+    };
+  }
+
+  private async performPiScan(): Promise<{
+    scannedPiFiles: number;
+    updatedPiSessions: number;
+  }> {
+    const piFiles = await discoverPiSessionFiles(this.config.general.piHome);
+    let updatedPiSessions = 0;
+
+    for (const file of piFiles) {
+      const stat = await fs.stat(file.path);
+      const previous = this.db.getSessionByRolloutPath(file.path);
+      const previousCursor = this.db.getCursor(file.path);
+      const result = await ingestPiFile({
+        path: file.path,
+        stat,
+        previousSession: previous,
+        previousCursor: previousCursor ? { rolloutPath: file.path, ...previousCursor } : undefined,
+      });
+      if (!result.session) {
+        continue;
+      }
+
+      result.session.threadId = result.session.threadId || file.sessionId;
+      result.session.cwd = result.session.cwd ?? file.cwd;
+      result.session.projectName = result.session.projectName ?? basenameSafe(result.session.cwd);
+
+      const renameState = this.db.getRenameState(result.session.threadId);
+      const officialName =
+        renameState?.lastAppliedSource === "manual" && renameState.lastAppliedName
+          ? {
+              threadName: renameState.lastAppliedName,
+              updatedAt: renameState.lastAppliedAt,
+            }
+          : result.session.threadName
+            ? {
+                threadName: result.session.threadName,
+                updatedAt: result.session.threadNameUpdatedAt,
+              }
+            : undefined;
+
+      const previousRevision = this.db.getRevision(result.session.threadId);
+      const revision = buildSessionRevision(
+        result.session,
+        {
+          sizeBytes: stat.size,
+          mtime: stat.mtime.toISOString(),
+        },
+        previousRevision,
+      );
+      this.db.upsertSession({
+        session: result.session,
+        officialName,
+        revision,
+        cursor: result.cursor,
+      });
+      updatedPiSessions += 1;
+    }
+
+    return {
+      scannedPiFiles: piFiles.length,
+      updatedPiSessions,
     };
   }
 
@@ -592,6 +666,10 @@ export class SessionKeeper {
       return this.renameClaudeSession(threadId, nextName, detail);
     }
 
+    if (detail.source === "pi") {
+      return this.renamePiSession(threadId, nextName, detail);
+    }
+
     const indexResult = await appendSessionIndexRename({
       filePath: this.sessionIndexPath,
       threadId,
@@ -687,6 +765,34 @@ export class SessionKeeper {
     });
 
     return { written, name: nextName };
+  }
+
+  private async renamePiSession(
+    threadId: string,
+    nextName: string,
+    detail: SessionDetail,
+  ): Promise<{ written: boolean; name: string }> {
+    const appliedAt = toUtcIso();
+
+    await appendPiSessionName({
+      filePath: detail.rolloutPath,
+      name: nextName,
+    });
+    this.invalidateTranscriptCache(detail.rolloutPath);
+
+    this.db.recordRename({
+      threadId,
+      newName: nextName,
+      source: "manual",
+      kind: "manual",
+      status: "applied",
+      operator: this.operator,
+      appliedAt,
+      appliedRevision: detail.revision,
+      persistAppliedState: true,
+    });
+
+    return { written: true, name: nextName };
   }
 
   private deferCodexThreadTitleUpdate(params: {
@@ -791,6 +897,15 @@ export class SessionKeeper {
       };
     }
 
+    if (detail.source === "pi") {
+      return {
+        threadId,
+        deleted: true,
+        rolloutPath: detail.rolloutPath,
+        removedIndexEntries: 0,
+      };
+    }
+
     const indexRemoval = await removeSessionIndexThread({
       filePath: this.sessionIndexPath,
       threadId,
@@ -868,7 +983,7 @@ export class SessionKeeper {
 
   private async readCachedSessionTranscript(
     rolloutPath: string,
-    source: "codex" | "claude" = "codex",
+    source: "codex" | "claude" | "pi" = "codex",
   ): Promise<SessionTranscript> {
     const stat = await fs.stat(rolloutPath);
     const cached = this.transcriptCache.get(rolloutPath);
@@ -880,7 +995,11 @@ export class SessionKeeper {
 
     const raw = await fs.readFile(rolloutPath, "utf8");
     const transcript =
-      source === "claude" ? parseClaudeTranscript(raw) : parseSessionTranscript(raw);
+      source === "claude"
+        ? parseClaudeTranscript(raw)
+        : source === "pi"
+          ? parsePiTranscript(raw)
+          : parseSessionTranscript(raw);
     this.transcriptCache.set(rolloutPath, {
       size: stat.size,
       mtimeMs: stat.mtimeMs,

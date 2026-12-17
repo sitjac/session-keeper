@@ -433,7 +433,11 @@ export function SessionListPane(props: {
                         <span className="session-row-title-line">
                           <span className="session-row-title">{sessionListTitle(session)}</span>
                           <span className="session-row-source">
-                            {session.source === "claude" ? tt("sourceClaude") : tt("sourceCodex")}
+                            {session.source === "claude"
+                              ? tt("sourceClaude")
+                              : session.source === "pi"
+                                ? tt("sourcePi")
+                                : tt("sourceCodex")}
                           </span>
                         </span>
                         {session.searchMatch ? (

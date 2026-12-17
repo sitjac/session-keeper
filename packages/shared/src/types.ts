@@ -1,5 +1,5 @@
 export type UiLanguage = "en-US" | "zh-CN";
-export type SessionSource = "codex" | "claude";
+export type SessionSource = "codex" | "claude" | "pi";
 export type RenameSource = "manual" | "recovered";
 export type RenameHistoryKind = "manual" | "compact-rewrite";
 export type RenameStatus = "applied" | "skipped" | "failed";
@@ -25,6 +25,7 @@ export interface SessionTranscriptAttachment {
 export interface GeneralConfig {
   codexHome: string;
   claudeHome: string;
+  piHome: string;
   stateDir: string;
   uiLanguage: UiLanguage;
 }
@@ -290,6 +291,8 @@ export interface ScanReport {
   updatedSessions: number;
   scannedClaudeFiles: number;
   updatedClaudeSessions: number;
+  scannedPiFiles: number;
+  updatedPiSessions: number;
 }
 
 export interface SessionsResponse {

@@ -8,6 +8,9 @@ codex_home = "~/.codex"
 # Claude CLI home. Keep the default to manage Claude Code sessions too.
 claude_home = "~/.claude"
 
+# Pi CLI agent home. Keep the default to manage Pi sessions too.
+pi_home = "~/.pi/agent"
+
 # session-keeper keeps its own SQLite state and runtime files here.
 state_dir = "~/.local/state/session-keeper"
 

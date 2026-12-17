@@ -5,6 +5,7 @@ export const DEFAULT_CONFIG: EffectiveConfig = {
   general: {
     codexHome: "~/.codex",
     claudeHome: "~/.claude",
+    piHome: "~/.pi/agent",
     stateDir: `~/${DEFAULT_STATE_RELATIVE_PATH}`,
     uiLanguage: "zh-CN",
   },

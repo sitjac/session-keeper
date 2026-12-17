@@ -13,7 +13,7 @@ import type {
 const transcriptRoleSchema = z.enum(["all", "user", "assistant", "tool", "system"]);
 const sessionSortFieldSchema = z.enum(["updatedAt", "project", "officialName"]);
 const sortOrderSchema = z.enum(["asc", "desc"]);
-const sessionSourceSchema = z.enum(["codex", "claude"]);
+const sessionSourceSchema = z.enum(["codex", "claude", "pi"]);
 
 const optionalTrimmedStringSchema = z.preprocess((value) => {
   if (typeof value !== "string") {

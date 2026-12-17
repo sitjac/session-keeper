@@ -244,6 +244,7 @@ export async function createManagerForTest(
   overrides: DeepPartial<EffectiveConfig> & {
     codexHome: string;
     claudeHome?: string;
+    piHome?: string;
     stateDir: string;
     turnRunner?: CodexTurnRunner;
   },
@@ -254,6 +255,8 @@ export async function createManagerForTest(
   // Default to an empty, non-existent Claude home so tests never pick up the
   // real ~/.claude sessions unless a fixture is explicitly provided.
   const claudeHome = overrides.claudeHome ?? path.join(workspaceRoot, ".claude-test");
+  // Default to an empty, non-existent Pi home for the same reason.
+  const piHome = overrides.piHome ?? path.join(workspaceRoot, ".pi-test");
   const manager = await SessionKeeper.create({
     cwd: workspaceRoot,
     configPath,
@@ -263,6 +266,7 @@ export async function createManagerForTest(
         ...(configOverrides as Partial<EffectiveConfig>).general,
         codexHome,
         claudeHome,
+        piHome,
         stateDir,
       },
     },
@@ -338,5 +342,75 @@ export async function writeClaudeSessionFixture(params: {
     })}\n`,
     "utf8",
   );
+  return filePath;
+}
+
+export async function writePiSessionFixture(params: {
+  piHome: string;
+  cwd: string;
+  sessionId: string;
+  userMessage: string;
+  assistantMessage: string;
+  sessionName?: string;
+  model?: string;
+}): Promise<string> {
+  const encodedCwd = `--${params.cwd.replace(/^\//, "").replace(/\//g, "-")}--`;
+  const projectDir = path.join(params.piHome, "sessions", encodedCwd);
+  await fs.mkdir(projectDir, { recursive: true });
+  const filePath = path.join(projectDir, `2026-12-17T09-49-21-108Z_${params.sessionId}.jsonl`);
+  const lines = [
+    JSON.stringify({
+      type: "session",
+      version: 3,
+      id: params.sessionId,
+      timestamp: "2026-12-17T09:49:21.108Z",
+      cwd: params.cwd,
+    }),
+    JSON.stringify({
+      type: "model_change",
+      id: "model001",
+      parentId: null,
+      timestamp: "2026-12-17T09:49:21.249Z",
+      provider: "custom",
+      modelId: params.model ?? "pi-model",
+    }),
+    JSON.stringify({
+      type: "message",
+      id: "user0001",
+      parentId: "model001",
+      timestamp: "2026-12-17T09:49:37.865Z",
+      message: {
+        role: "user",
+        content: [{ type: "text", text: params.userMessage }],
+        timestamp: 1797500977865,
+      },
+    }),
+    ...(params.sessionName
+      ? [
+          JSON.stringify({
+            type: "session_info",
+            id: "name0001",
+            parentId: "user0001",
+            timestamp: "2026-12-17T09:49:38.000Z",
+            name: params.sessionName,
+          }),
+        ]
+      : []),
+    JSON.stringify({
+      type: "message",
+      id: "asst0001",
+      parentId: "user0001",
+      timestamp: "2026-12-17T09:49:40.000Z",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: params.assistantMessage }],
+        provider: "custom",
+        model: params.model ?? "pi-model",
+        stopReason: "stop",
+        timestamp: 1797500980000,
+      },
+    }),
+  ];
+  await fs.writeFile(filePath, `${lines.join("\n")}\n`, "utf8");
   return filePath;
 }

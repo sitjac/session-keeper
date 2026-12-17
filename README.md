@@ -1,6 +1,6 @@
 # session-keeper
 
-A local-first session manager for browsing, renaming, and deleting **Codex** and **Claude CLI** sessions, keeping the names shown in the Web UI in sync with what each CLI shows under `/resume`.
+A local-first session manager for browsing, renaming, and deleting **Codex**, **Claude CLI**, and **Pi CLI** sessions, keeping the names shown in the Web UI in sync with what each CLI shows under `/resume`.
 
 ![Language: TypeScript](https://img.shields.io/static/v1?label=Language&message=TypeScript&color=3178c6&style=flat-square)
 ![Node 20+](https://img.shields.io/static/v1?label=Node&message=20%2B&color=43853d&style=flat-square)
@@ -13,6 +13,7 @@ A local-first session manager for browsing, renaming, and deleting **Codex** and
 - **Manual rename** — click a session title in the detail header to edit it.
 - **Sync with Codex CLI** — renames are written back to Codex's session index.
 - **Sync with Claude CLI** — renames append an `ai-title` event to the session jsonl.
+- **Sync with Pi CLI** — renames append a `session_info` entry to the session jsonl.
 - **Delete sessions** — removes the session and cleans up the local index on both the CLI and keeper sides.
 - **Readable transcripts** — conversation content is organized by user input and assistant output.
 
@@ -35,6 +36,7 @@ npm run web                                                # start the Web UI de
 npm run api                                                # start the API only
 npm run cli -- list                                        # list sessions
 npm run cli -- list --source claude                        # list Claude sessions only
+npm run cli -- list --source pi                            # list Pi sessions only
 npm run cli -- show --id <threadId>                        # show a session
 npm run cli -- rename --id <threadId> --name "New name"    # rename a session
 ```

@@ -61,6 +61,7 @@ const COPY = {
     nA: "n/a",
     sourceCodex: "Codex",
     sourceClaude: "Claude",
+    sourcePi: "Pi",
   },
   "zh-CN": {
     sessions: "会话",
@@ -120,6 +121,7 @@ const COPY = {
     nA: "无",
     sourceCodex: "Codex",
     sourceClaude: "Claude",
+    sourcePi: "Pi",
   },
 } as const;
 

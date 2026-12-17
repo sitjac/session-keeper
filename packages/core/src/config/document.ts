@@ -28,6 +28,7 @@ export function normalizeConfigDocumentInput(raw: Record<string, unknown>): Conf
     general: {
       codexHome: getString(general, "codex_home") ?? getString(general, "codexHome"),
       claudeHome: getString(general, "claude_home") ?? getString(general, "claudeHome"),
+      piHome: getString(general, "pi_home") ?? getString(general, "piHome"),
       stateDir: getString(general, "state_dir") ?? getString(general, "stateDir"),
       uiLanguage: getUiLanguage(general),
     },
@@ -52,6 +53,7 @@ export function serializeConfigDocument(document: ConfigDocument): string {
     general: {
       codex_home: document.general?.codexHome,
       claude_home: document.general?.claudeHome,
+      pi_home: document.general?.piHome,
       state_dir: document.general?.stateDir,
       ui_language: document.general?.uiLanguage,
     },
