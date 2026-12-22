@@ -4,7 +4,6 @@ export type {
   RenameApplyResponse,
   SessionDeleteResult,
   SessionDetail,
-  SessionMessageResponse,
   SessionSearchMatch,
   SessionSearchMatchRange,
   SessionSummary,

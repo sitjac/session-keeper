@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { CodexTurnRunner } from "@session-keeper/core";
 import { SessionKeeper } from "@session-keeper/core";
 import type { EffectiveConfig } from "@session-keeper/shared";
 import Database from "better-sqlite3";
@@ -246,12 +245,11 @@ export async function createManagerForTest(
     claudeHome?: string;
     piHome?: string;
     stateDir: string;
-    turnRunner?: CodexTurnRunner;
   },
 ): Promise<SessionKeeper> {
   const workspaceRoot = path.dirname(overrides.codexHome);
   const configPath = path.join(workspaceRoot, ".config", "session-keeper", "config.toml");
-  const { codexHome, stateDir, turnRunner, ...configOverrides } = overrides;
+  const { codexHome, stateDir, ...configOverrides } = overrides;
   // Default to an empty, non-existent Claude home so tests never pick up the
   // real ~/.claude sessions unless a fixture is explicitly provided.
   const claudeHome = overrides.claudeHome ?? path.join(workspaceRoot, ".claude-test");
@@ -271,7 +269,6 @@ export async function createManagerForTest(
       },
     },
     operator: "test",
-    turnRunner,
   });
   return manager;
 }

@@ -1,7 +1,7 @@
-import type { FormEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { fetchSessionTranscript, sendSessionMessage } from "./api.js";
+import { fetchSessionTranscript } from "./api.js";
 import { transcriptTone } from "./browser-utils.js";
 import { copyTextToClipboard } from "./clipboard.js";
 import type { UiLanguage } from "./i18n.js";
@@ -803,15 +803,11 @@ export function TranscriptPanel(props: {
   detail: SessionDetail;
   transcriptRefreshToken?: number;
   uiLanguage: UiLanguage;
-  onConversationSettled?: () => void | Promise<void>;
 }) {
   const [pageState, setPageState] = useState<SessionTranscriptPage | null>(null);
   const [items, setItems] = useState<SessionTranscriptPage["items"]>([]);
   const [loading, setLoading] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
   const [previewedAttachment, setPreviewedAttachment] =
     useState<SessionTranscriptAttachment | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
@@ -861,7 +857,7 @@ export function TranscriptPanel(props: {
     return () => {
       active = false;
     };
-  }, [props.detail.threadId, props.transcriptRefreshToken, reloadToken]);
+  }, [props.detail.threadId, props.transcriptRefreshToken]);
 
   const loadEarlier = useCallback(async () => {
     if (!pageState?.hasMore || loading) {
@@ -898,41 +894,6 @@ export function TranscriptPanel(props: {
       setLoading(false);
     }
   }, [pageState, loading, props.detail.threadId]);
-
-  const submitMessage = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const message = draft.trim();
-    if (!message || sending) {
-      return;
-    }
-
-    const pendingId = `pending-${Date.now()}`;
-    setDraft("");
-    setError(null);
-    setSending(true);
-    setItems((previous) => [
-      ...previous,
-      {
-        id: pendingId,
-        role: "user",
-        kind: "message",
-        content: message,
-        timestamp: new Date().toISOString(),
-      },
-    ]);
-
-    try {
-      await sendSessionMessage(props.detail.threadId, message);
-      await props.onConversationSettled?.();
-      setReloadToken((previous) => previous + 1);
-    } catch (nextError) {
-      setItems((previous) => previous.filter((item) => item.id !== pendingId));
-      setDraft(message);
-      setError(readableError(nextError, "Failed to send message"));
-    } finally {
-      setSending(false);
-    }
-  };
 
   const totalShown = items.length;
   const hiddenOlderCount = Math.max(0, (pageState?.totalItems ?? 0) - totalShown);
@@ -1059,34 +1020,6 @@ export function TranscriptPanel(props: {
           })}
         </div>
       </div>
-
-      <form className="chat-composer" onSubmit={(event) => void submitMessage(event)}>
-        <label className="sr-only" htmlFor={`message-input-${props.detail.threadId}`}>
-          {tt("messageInputLabel")}
-        </label>
-        <textarea
-          className="chat-composer-input"
-          disabled={sending}
-          id={`message-input-${props.detail.threadId}`}
-          onChange={(event) => setDraft(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
-            }
-          }}
-          placeholder={tt("messageInputPlaceholder")}
-          rows={3}
-          value={draft}
-        />
-        <button
-          className="btn-sm primary chat-send-button"
-          disabled={!draft.trim() || sending}
-          type="submit"
-        >
-          {sending ? tt("sendingMessage") : tt("sendMessage")}
-        </button>
-      </form>
 
       {previewedAttachment ? (
         <ImageLightbox

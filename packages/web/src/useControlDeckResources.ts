@@ -139,8 +139,6 @@ export function useControlDeckResources(options: UseControlDeckResourcesOptions)
           "session.renamed",
           "session.deleted",
           "session.index.compacted",
-          "session.turn.completed",
-          "session.turn.failed",
         ].includes(event.type),
       );
       const shouldRefreshDetail =

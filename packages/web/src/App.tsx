@@ -69,7 +69,6 @@ export function App() {
           loadingSessions={state.loadingSessions}
           onCopySessionId={(threadId) => void handleCopySessionId(threadId)}
           onDeleteSession={(threadId) => state.actions.delete(threadId)}
-          onConversationSettled={() => state.refreshCurrentView()}
           onExitFocusMode={() => paneLayout.setSessionFocusMode(false)}
           onRefresh={() => void state.refreshCurrentView()}
           onRename={(name) => state.actions.rename(name)}

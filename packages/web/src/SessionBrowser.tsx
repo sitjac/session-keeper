@@ -34,7 +34,6 @@ export function SessionBrowser(props: {
   onCopySessionId: (threadId: string) => void | Promise<void>;
   onDeleteSession: (threadId: string) => boolean | Promise<boolean>;
   onExitFocusMode: () => void;
-  onConversationSettled: () => void | Promise<void>;
   onToggleThemeMode: () => void;
   onToggleSessionPane: () => void;
   onSessionPaneWidthChange: (delta: number) => void;
@@ -169,7 +168,6 @@ export function SessionBrowser(props: {
                   ) : null}
                   <TranscriptPanel
                     detail={props.detail}
-                    onConversationSettled={props.onConversationSettled}
                     transcriptRefreshToken={props.transcriptRefreshToken}
                     uiLanguage={props.uiLanguage}
                   />
