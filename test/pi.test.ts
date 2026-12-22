@@ -227,6 +227,67 @@ describe("parsePiTranscript", () => {
     expect(userEntry?.attachments).toHaveLength(1);
     expect(userEntry?.attachments?.[0].imageUrl).toBe(`data:image/png;base64,${payload}`);
   });
+
+  it("loads local image paths written into Pi user message text", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "csm-pi-image-"));
+    const imagePath = path.join(dir, "pi-clipboard-sample.png");
+    const payload = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString(
+      "base64",
+    );
+    await fs.writeFile(imagePath, Buffer.from(payload, "base64"));
+    const raw =
+      [
+        JSON.stringify({
+          type: "message",
+          id: "u1",
+          parentId: null,
+          timestamp: "2026-12-17T09:49:37.865Z",
+          message: {
+            role: "user",
+            content: [{ type: "text", text: `${imagePath} 还是不行，需要重启？` }],
+          },
+        }),
+      ].join("\n") + "\n";
+
+    const transcript = parsePiTranscript(raw);
+    const userEntry = transcript.items.find((i) => i.role === "user");
+    expect(userEntry?.content).toBe("还是不行，需要重启？");
+    expect(userEntry?.attachments).toHaveLength(1);
+    expect(userEntry?.attachments?.[0]).toMatchObject({
+      kind: "image",
+      name: "pi-clipboard-sample.png",
+      path: imagePath,
+      imageUrl: `data:image/png;base64,${payload}`,
+    });
+  });
+
+  it("loads image paths embedded directly between Chinese text", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "csm-pi-inline-image-"));
+    const imagePath = path.join(dir, "pi-clipboard-inline.png");
+    const payload = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString(
+      "base64",
+    );
+    await fs.writeFile(imagePath, Buffer.from(payload, "base64"));
+    const raw =
+      [
+        JSON.stringify({
+          type: "message",
+          id: "u1",
+          parentId: null,
+          timestamp: "2026-12-17T09:49:37.865Z",
+          message: {
+            role: "user",
+            content: [{ type: "text", text: `现在${imagePath}这个图片中有几个问题` }],
+          },
+        }),
+      ].join("\n") + "\n";
+
+    const transcript = parsePiTranscript(raw);
+    const userEntry = transcript.items.find((i) => i.role === "user");
+    expect(userEntry?.content).toBe("现在这个图片中有几个问题");
+    expect(userEntry?.attachments).toHaveLength(1);
+    expect(userEntry?.attachments?.[0].imageUrl).toBe(`data:image/png;base64,${payload}`);
+  });
 });
 
 describe("pi writeback", () => {

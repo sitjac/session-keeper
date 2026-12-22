@@ -1,3 +1,7 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 import type {
   SessionTranscript,
   SessionTranscriptAttachment,
@@ -86,6 +90,68 @@ function imageAttachments(content: unknown): SessionTranscriptAttachment[] {
     .filter((attachment): attachment is SessionTranscriptAttachment => Boolean(attachment));
 }
 
+const LOCAL_IMAGE_PATH_PATTERN =
+  /(?<![A-Za-z0-9._~:/-])((?:~\/|\/)[^\s"'`<>()[\]{}，。！？；：、]+?\.(?:png|jpe?g|gif|webp|bmp|svg))(?![A-Za-z0-9])/gi;
+
+const MAX_LOCAL_IMAGE_BYTES = 20 * 1024 * 1024;
+
+function mimeTypeForImagePath(filePath: string): string {
+  const extension = path.extname(filePath).slice(1).toLowerCase();
+  if (extension === "jpg" || extension === "jpeg") {
+    return "image/jpeg";
+  }
+  if (extension === "svg") {
+    return "image/svg+xml";
+  }
+  return `image/${extension || "png"}`;
+}
+
+function extractLocalImagePathAttachments(text: string): {
+  text: string;
+  attachments: SessionTranscriptAttachment[];
+} {
+  const attachments: SessionTranscriptAttachment[] = [];
+  const pathsToRemove: string[] = [];
+
+  for (const match of text.matchAll(LOCAL_IMAGE_PATH_PATTERN)) {
+    const rawPath = match[1];
+    if (!rawPath) {
+      continue;
+    }
+
+    const resolvedPath = rawPath.startsWith("~/")
+      ? path.join(os.homedir(), rawPath.slice(2))
+      : rawPath;
+
+    try {
+      const stat = fs.statSync(resolvedPath);
+      if (!stat.isFile() || stat.size === 0 || stat.size > MAX_LOCAL_IMAGE_BYTES) {
+        continue;
+      }
+      const data = fs.readFileSync(resolvedPath).toString("base64");
+      attachments.push({
+        kind: "image",
+        imageUrl: `data:${mimeTypeForImagePath(resolvedPath)};base64,${data}`,
+        name: path.basename(resolvedPath),
+        path: resolvedPath,
+      });
+      pathsToRemove.push(rawPath);
+    } catch {
+      // The referenced file may have been cleaned up; keep the path as plain text.
+    }
+  }
+
+  let cleaned = text;
+  for (const rawPath of pathsToRemove) {
+    cleaned = cleaned.split(rawPath).join("");
+  }
+
+  return {
+    text: (normalizeTranscriptText(cleaned) ?? "").replace(/[ \t]{2,}/g, " "),
+    attachments,
+  };
+}
+
 function entryTimestamp(entry: PiEntry): string | undefined {
   if (typeof entry.timestamp === "string" && entry.timestamp.trim().length > 0) {
     return entry.timestamp;
@@ -131,8 +197,9 @@ export function parsePiTranscript(raw: string): SessionTranscript {
     const message = entry.message;
 
     if (message.role === "user") {
-      const text = contentText(message.content);
-      const attachments = imageAttachments(message.content);
+      const extracted = extractLocalImagePathAttachments(contentText(message.content));
+      const text = extracted.text;
+      const attachments = [...imageAttachments(message.content), ...extracted.attachments];
       if (text || attachments.length > 0) {
         push({
           timestamp,
