@@ -612,6 +612,17 @@ export class StateDatabase {
     };
   }
 
+  pruneMissingSessions(source: SessionSource, activeRolloutPaths: ReadonlySet<string>): number {
+    const rows = this.db
+      .prepare(`SELECT thread_id, rollout_path FROM sessions WHERE source = ?`)
+      .all(source) as Array<{ thread_id: string; rollout_path: string }>;
+    const missing = rows.filter((row) => !activeRolloutPaths.has(path.resolve(row.rollout_path)));
+    for (const row of missing) {
+      this.deleteSession(row.thread_id);
+    }
+    return missing.length;
+  }
+
   deleteSession(threadId: string): { deleted: boolean; rolloutPath?: string } {
     const detail = this.getSessionDetail(threadId);
     if (!detail) {

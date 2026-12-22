@@ -69,6 +69,47 @@ describe("claude session management", () => {
     await manager.close();
   });
 
+  it("prunes sessions whose Claude transcript file was removed", async () => {
+    const workspace = await createTempWorkspace();
+    const claudeHome = await fs.mkdtemp(path.join(os.tmpdir(), "csm-claude-home-"));
+
+    await writeClaudeSessionFixture({
+      claudeHome,
+      cwd: "/home/ecarx/Work/demo",
+      sessionId: "claude-sess-missing",
+      userMessage: "旧会话",
+      assistantMessage: "回复",
+    });
+
+    const manager = await SessionKeeper.create({
+      cwd: workspace.root,
+      overrides: {
+        general: {
+          codexHome: workspace.codexHome,
+          claudeHome,
+          stateDir: workspace.stateDir,
+        },
+      },
+      operator: "test",
+    });
+
+    expect((await manager.listSessions({ source: "claude" })).length).toBe(1);
+
+    const claudeFile = path.join(
+      claudeHome,
+      "projects",
+      "-home-ecarx-Work-demo",
+      "claude-sess-missing.jsonl",
+    );
+    await fs.unlink(claudeFile);
+    await manager.reloadConfig();
+
+    expect(await manager.listSessions({ source: "claude" })).toEqual([]);
+    await expect(manager.getSessionDetail("claude-sess-missing")).resolves.toBeUndefined();
+
+    await manager.close();
+  });
+
   it("filters sessions by source", async () => {
     const workspace = await createTempWorkspace();
     const claudeHome = await fs.mkdtemp(path.join(os.tmpdir(), "csm-claude-home-"));

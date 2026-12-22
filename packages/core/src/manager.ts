@@ -267,6 +267,19 @@ export class SessionKeeper {
     return this.scanPromise;
   }
 
+  private async directoryExists(directoryPath: string): Promise<boolean> {
+    try {
+      const stat = await fs.stat(directoryPath);
+      return stat.isDirectory();
+    } catch (error) {
+      const nodeError = error as NodeJS.ErrnoException;
+      if (nodeError.code === "ENOENT") {
+        return false;
+      }
+      throw error;
+    }
+  }
+
   private async performScan(): Promise<ScanReport> {
     const snapshot = await this.readSessionIndexSnapshot();
     const codexThreadState = await readCodexThreadStateSnapshot(this.config.general.codexHome);
@@ -350,6 +363,13 @@ export class SessionKeeper {
       updatedSessions += 1;
     }
 
+    if (await this.directoryExists(path.join(this.config.general.codexHome, "sessions"))) {
+      this.db.pruneMissingSessions(
+        "codex",
+        new Set(rolloutFiles.map((filePath) => path.resolve(filePath))),
+      );
+    }
+
     this.db.updateOfficialNames(snapshot.latestByThreadId, preserveThreadIds);
     const claudeReport = await this.performClaudeScan();
     const piReport = await this.performPiScan();
@@ -421,6 +441,13 @@ export class SessionKeeper {
       updatedClaudeSessions += 1;
     }
 
+    if (await this.directoryExists(this.claudeProjectsRoot)) {
+      this.db.pruneMissingSessions(
+        "claude",
+        new Set(claudeFiles.map((file) => path.resolve(file.path))),
+      );
+    }
+
     return {
       scannedClaudeFiles: claudeFiles.length,
       updatedClaudeSessions,
@@ -482,6 +509,11 @@ export class SessionKeeper {
         cursor: result.cursor,
       });
       updatedPiSessions += 1;
+    }
+
+    const piSessionsRoot = path.join(this.config.general.piHome, "sessions");
+    if (await this.directoryExists(piSessionsRoot)) {
+      this.db.pruneMissingSessions("pi", new Set(piFiles.map((file) => path.resolve(file.path))));
     }
 
     return {
