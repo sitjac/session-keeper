@@ -813,6 +813,12 @@ export function TranscriptPanel(props: {
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const previousScrollHeightRef = useRef<number>(0);
+  const scrollToBottomRef = useRef(true);
+
+  useEffect(() => {
+    scrollToBottomRef.current = true;
+    previousScrollHeightRef.current = 0;
+  }, [props.detail.threadId]);
 
   useEffect(() => {
     let active = true;
@@ -913,14 +919,23 @@ export function TranscriptPanel(props: {
     });
   }, []);
 
-  // Restore scroll position after loading earlier messages
+  // Jump to newest messages on session change, and preserve scroll after loading earlier messages.
   useEffect(() => {
-    if (messagesContainerRef.current && previousScrollHeightRef.current > 0) {
-      const container = messagesContainerRef.current;
+    const container = messagesContainerRef.current;
+    if (!container) {
+      return;
+    }
+    if (scrollToBottomRef.current && items.length > 0) {
+      scrollToBottomRef.current = false;
+      requestAnimationFrame(() => {
+        container.scrollTop = container.scrollHeight;
+      });
+      return;
+    }
+    if (previousScrollHeightRef.current > 0) {
       const newScrollHeight = container.scrollHeight;
       const scrollDiff = newScrollHeight - previousScrollHeightRef.current;
 
-      // Use requestAnimationFrame to ensure DOM has updated
       requestAnimationFrame(() => {
         container.scrollTop = scrollDiff;
         previousScrollHeightRef.current = 0;
