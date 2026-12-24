@@ -140,6 +140,35 @@ describe("parseClaudeTranscript", () => {
     ).toBe(true);
   });
 
+  it("extracts thinking blocks as hidden reasoning entries", () => {
+    const raw =
+      [
+        JSON.stringify({
+          type: "assistant",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: "先分析问题，再决定调用哪个工具。" },
+              { type: "tool_use", name: "Bash", id: "call_1", input: { command: "ls" } },
+              { type: "text", text: "我先检查目录。" },
+            ],
+          },
+          timestamp: "2026-10-22T09:05:18.000Z",
+        }),
+      ].join("\n") + "\n";
+
+    const transcript = parseClaudeTranscript(raw);
+    expect(
+      transcript.items.some(
+        (i) =>
+          i.kind === "reasoning" &&
+          i.hidden &&
+          i.hiddenReason === "reasoning" &&
+          i.content === "先分析问题，再决定调用哪个工具。",
+      ),
+    ).toBe(true);
+  });
+
   it("preserves newlines so markdown blocks render correctly", () => {
     const raw =
       [

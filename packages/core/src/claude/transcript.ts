@@ -19,6 +19,7 @@ interface ClaudeEvent {
 interface ContentBlock {
   type?: string;
   text?: string;
+  thinking?: string;
   name?: string;
   id?: string;
   input?: Record<string, unknown>;
@@ -216,6 +217,29 @@ export function parseClaudeTranscript(raw: string): SessionTranscript {
       const text = contentText(content);
       const toolCalls = extractToolCalls(content);
       const toolOutputs = extractToolOutputs(content);
+
+      if (Array.isArray(content)) {
+        for (const block of content) {
+          if (!block || typeof block !== "object") {
+            continue;
+          }
+          const record = block as ContentBlock;
+          if (record.type !== "thinking") {
+            continue;
+          }
+          const thinking = normalizeTranscriptText(record.thinking);
+          if (thinking) {
+            push({
+              timestamp: event.timestamp,
+              role: "assistant",
+              kind: "reasoning",
+              content: thinking,
+              hidden: true,
+              hiddenReason: "reasoning",
+            });
+          }
+        }
+      }
 
       if (toolCalls.length > 0 || toolOutputs.length > 0) {
         for (const call of toolCalls) {

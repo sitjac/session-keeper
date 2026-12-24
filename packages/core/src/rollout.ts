@@ -675,24 +675,30 @@ export function parseSessionTranscript(raw: string): SessionTranscript {
       }
 
       if (itemType === "reasoning") {
-        const summary = Array.isArray(payload.summary)
-          ? payload.summary
-              .map((item) => {
-                if (typeof item === "string") {
-                  return item;
-                }
-                if (
-                  item &&
-                  typeof item === "object" &&
-                  typeof (item as Record<string, unknown>).text === "string"
-                ) {
-                  return (item as Record<string, unknown>).text as string;
-                }
-                return undefined;
-              })
-              .filter((value): value is string => Boolean(value))
-              .join("\n")
-          : undefined;
+        const extractReasoningText = (value: unknown): string | undefined => {
+          if (!Array.isArray(value)) {
+            return normalizeTranscriptText(value);
+          }
+          const text = value
+            .map((item) => {
+              if (typeof item === "string") {
+                return item;
+              }
+              if (
+                item &&
+                typeof item === "object" &&
+                typeof (item as Record<string, unknown>).text === "string"
+              ) {
+                return (item as Record<string, unknown>).text as string;
+              }
+              return "";
+            })
+            .filter(Boolean)
+            .join("\n");
+          return normalizeTranscriptText(text);
+        };
+        const summary =
+          extractReasoningText(payload.summary) ?? extractReasoningText(payload.content);
         if (!summary) {
           continue;
         }
@@ -764,7 +770,8 @@ export function paginateSessionTranscript(
   const role = params.role ?? "all";
 
   const filteredItems = transcript.items.filter((item) => {
-    if (!params.includeHidden && item.hidden) {
+    // 推理内容默认随 transcript 返回，供前端思维链展示；其他隐藏项仍按参数过滤。
+    if (!params.includeHidden && item.hidden && item.hiddenReason !== "reasoning") {
       return false;
     }
     if (role !== "all" && item.role !== role) {

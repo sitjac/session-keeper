@@ -1,4 +1,8 @@
-import { readSessionTranscript, readSessionTranscriptPage } from "@session-keeper/core";
+import {
+  paginateSessionTranscript,
+  readSessionTranscript,
+  readSessionTranscriptPage,
+} from "@session-keeper/core";
 import { describe, expect, it } from "vitest";
 
 import { createTempWorkspace, writeRolloutFixture } from "./helpers.js";
@@ -84,6 +88,41 @@ describe("session transcript", () => {
       detail: "high",
     });
     expect(message?.attachments?.[0]?.imageUrl.startsWith("data:image/png;base64,")).toBe(true);
+  });
+
+  it("keeps reasoning entries visible when hidden entries are filtered", () => {
+    const page = paginateSessionTranscript(
+      {
+        items: [
+          {
+            id: "000001-reasoning",
+            role: "assistant",
+            kind: "reasoning",
+            content: "先检查目录结构",
+            hidden: true,
+            hiddenReason: "reasoning",
+          },
+          {
+            id: "000002-message",
+            role: "assistant",
+            kind: "message",
+            content: "结论",
+          },
+          {
+            id: "000003-status",
+            role: "system",
+            kind: "status",
+            content: "Task started",
+            hidden: true,
+            hiddenReason: "task_status",
+          },
+        ],
+        counts: { total: 3, visible: 1, hidden: 2, tools: 0 },
+      },
+      { page: 1, pageSize: 10, includeHidden: false },
+    );
+
+    expect(page.items.map((item) => item.kind)).toEqual(["reasoning", "message"]);
   });
 
   it("supports history-style transcript pagination", async () => {
