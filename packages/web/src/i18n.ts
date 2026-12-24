@@ -78,6 +78,7 @@ const COPY = {
     thinkingToolBadge: "Tools",
     thinkingExpand: "Expand thinking process",
     thinkingCollapse: "Collapse thinking process",
+    resizeTableColumn: "Resize column",
   },
   "zh-CN": {
     sessions: "会话",
@@ -154,6 +155,7 @@ const COPY = {
     thinkingToolBadge: "工具",
     thinkingExpand: "展开思考过程",
     thinkingCollapse: "折叠思考过程",
+    resizeTableColumn: "调整列宽",
   },
 } as const;
 

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { fetchAllUserPrompts, fetchSessionTranscript } from "./api.js";
@@ -349,35 +349,195 @@ function renderBlock(block: MarkdownBlock, index: number, uiLanguage: UiLanguage
           text={formatTableCopyText(block)}
           uiLanguage={uiLanguage}
         >
-          <div className="markdown-table-scroller">
-            <table>
-              <thead>
-                <tr>
-                  {block.header.map((cell, cellIndex) => (
-                    <th key={cellIndex}>
-                      {renderInline(cell, `table-${index}-head-${cellIndex}`)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {block.rows.map((row, rowIndex) => (
-                  <tr key={rowIndex}>
-                    {row.map((cell, cellIndex) => (
-                      <td key={cellIndex}>
-                        {renderInline(cell, `table-${index}-${rowIndex}-${cellIndex}`)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <MarkdownTable block={block} uiLanguage={uiLanguage} />
         </CopyableMarkdownBlock>
       );
     default:
       return null;
   }
+}
+
+const TABLE_COLUMN_MIN_WIDTH = 88;
+const TABLE_COLUMN_MAX_WIDTH = 420;
+const TABLE_COLUMN_RESIZE_STEP = 24;
+
+function stripTableMarkup(text: string): string {
+  return text
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/\*\*?([^*]+)\*\*?/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+}
+
+function tableCellDisplayUnits(text: string): number {
+  let units = 0;
+  for (const char of stripTableMarkup(text)) {
+    units += /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(char) ? 2 : 1;
+  }
+  return units;
+}
+
+function estimateTableColumnWidths(block: Extract<MarkdownBlock, { type: "table" }>): number[] {
+  return block.header.map((header, columnIndex) => {
+    const cells = [header, ...block.rows.map((row) => row[columnIndex] ?? "")];
+    const maxUnits = Math.max(1, ...cells.map((cell) => tableCellDisplayUnits(cell)));
+    const estimated = Math.round(maxUnits * 7.2 + 26);
+    return Math.min(TABLE_COLUMN_MAX_WIDTH, Math.max(TABLE_COLUMN_MIN_WIDTH, estimated));
+  });
+}
+
+function MarkdownTable(props: {
+  block: Extract<MarkdownBlock, { type: "table" }>;
+  uiLanguage: UiLanguage;
+}) {
+  const tt = (key: Parameters<typeof t>[1]) => t(props.uiLanguage, key);
+  const initialWidths = useMemo(() => estimateTableColumnWidths(props.block), [props.block]);
+  const [columnWidths, setColumnWidths] = useState<number[]>(initialWidths);
+  const [resizingColumn, setResizingColumn] = useState<number | null>(null);
+  const resizeStateRef = useRef<{
+    columnIndex: number;
+    startWidth: number;
+    startX: number;
+  } | null>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+
+  useEffect(() => {
+    setColumnWidths(initialWidths);
+  }, [initialWidths]);
+
+  useEffect(() => {
+    if (resizingColumn === null) {
+      return undefined;
+    }
+
+    document.body.classList.add("is-resizing-table-column");
+    const handlePointerMove = (event: PointerEvent) => {
+      const resizeState = resizeStateRef.current;
+      if (!resizeState) {
+        return;
+      }
+      const nextWidth = Math.min(
+        TABLE_COLUMN_MAX_WIDTH,
+        Math.max(
+          TABLE_COLUMN_MIN_WIDTH,
+          resizeState.startWidth + event.clientX - resizeState.startX,
+        ),
+      );
+      setColumnWidths((previous) =>
+        previous.map((width, index) => (index === resizeState.columnIndex ? nextWidth : width)),
+      );
+    };
+    const handlePointerUp = () => {
+      resizeStateRef.current = null;
+      setResizingColumn(null);
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    return () => {
+      document.body.classList.remove("is-resizing-table-column");
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+    };
+  }, [resizingColumn]);
+
+  const startResize = (columnIndex: number, event: ReactPointerEvent<HTMLSpanElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const headerCell = event.currentTarget.parentElement;
+    const measuredWidth = headerCell?.getBoundingClientRect().width ?? columnWidths[columnIndex];
+    const startWidth = columnWidths[columnIndex] ?? measuredWidth ?? TABLE_COLUMN_MIN_WIDTH;
+    resizeStateRef.current = {
+      columnIndex,
+      startWidth,
+      startX: event.clientX,
+    };
+    setResizingColumn(columnIndex);
+  };
+
+  const adjustColumnWidth = (columnIndex: number, delta: number) => {
+    setColumnWidths((previous) =>
+      previous.map((width, index) =>
+        index === columnIndex
+          ? Math.min(TABLE_COLUMN_MAX_WIDTH, Math.max(TABLE_COLUMN_MIN_WIDTH, width + delta))
+          : width,
+      ),
+    );
+  };
+
+  const totalWidth = columnWidths.reduce((sum, width) => sum + width, 0);
+
+  return (
+    <div className="markdown-table-scroller">
+      <table
+        className={resizingColumn !== null ? "is-resizing" : undefined}
+        ref={tableRef}
+        style={{ tableLayout: "fixed", width: `max(100%, ${totalWidth}px)` }}
+      >
+        <colgroup>
+          {columnWidths.map((width, columnIndex) => (
+            <col key={columnIndex} style={{ width: `${width}px` }} />
+          ))}
+        </colgroup>
+        <thead>
+          <tr>
+            {props.block.header.map((cell, cellIndex) => (
+              <th key={cellIndex}>
+                {renderInline(cell, `table-${cellIndex}-head-${cellIndex}`)}
+                <span
+                  aria-label={tt("resizeTableColumn")}
+                  aria-orientation="vertical"
+                  aria-valuemax={TABLE_COLUMN_MAX_WIDTH}
+                  aria-valuemin={TABLE_COLUMN_MIN_WIDTH}
+                  aria-valuenow={Math.round(columnWidths[cellIndex] ?? TABLE_COLUMN_MIN_WIDTH)}
+                  className="markdown-table-resize-handle"
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowLeft") {
+                      event.preventDefault();
+                      adjustColumnWidth(cellIndex, -TABLE_COLUMN_RESIZE_STEP);
+                    } else if (event.key === "ArrowRight") {
+                      event.preventDefault();
+                      adjustColumnWidth(cellIndex, TABLE_COLUMN_RESIZE_STEP);
+                    } else if (event.key === "Home") {
+                      event.preventDefault();
+                      adjustColumnWidth(
+                        cellIndex,
+                        TABLE_COLUMN_MIN_WIDTH -
+                          (columnWidths[cellIndex] ?? TABLE_COLUMN_MIN_WIDTH),
+                      );
+                    } else if (event.key === "End") {
+                      event.preventDefault();
+                      adjustColumnWidth(
+                        cellIndex,
+                        TABLE_COLUMN_MAX_WIDTH -
+                          (columnWidths[cellIndex] ?? TABLE_COLUMN_MIN_WIDTH),
+                      );
+                    }
+                  }}
+                  onPointerDown={(event) => startResize(cellIndex, event)}
+                  role="separator"
+                  tabIndex={0}
+                  title={tt("resizeTableColumn")}
+                />
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {props.block.rows.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              {row.map((cell, cellIndex) => (
+                <td key={cellIndex}>
+                  {renderInline(cell, `table-${cellIndex}-${rowIndex}-${cellIndex}`)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 function formatBlockquoteCopyText(block: Extract<MarkdownBlock, { type: "blockquote" }>): string {
