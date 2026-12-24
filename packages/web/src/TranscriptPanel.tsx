@@ -1,11 +1,20 @@
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { fetchSessionTranscript } from "./api.js";
-import { transcriptTone } from "./browser-utils.js";
+import { fetchAllUserPrompts, fetchSessionTranscript } from "./api.js";
 import { copyTextToClipboard } from "./clipboard.js";
+import {
+  buildUserPromptItems,
+  resolveActivePromptId,
+} from "./features/transcript/prompt-minimap-utils.js";
+import { UserPromptMinimap } from "./features/transcript/UserPromptMinimap.js";
+import {
+  PROMPT_MINIMAP_MAX_WIDTH,
+  PROMPT_MINIMAP_MIN_WIDTH,
+  usePromptMinimapLayout,
+} from "./features/transcript/usePromptMinimapLayout.js";
 import type { UiLanguage } from "./i18n.js";
-import { t, transcriptRoleLabel } from "./i18n.js";
+import { t } from "./i18n.js";
 import type {
   SessionDetail,
   SessionTranscriptAttachment,
@@ -15,6 +24,9 @@ import type {
 
 const TRANSCRIPT_PAGE_SIZE = 30;
 const COPY_FEEDBACK_MS = 1_600;
+const PROMPT_JUMP_FLASH_MS = 1_400;
+const PROMPT_SPY_THRESHOLD_PX = 96;
+const PROMPT_SPY_SUPPRESS_MS = 700;
 
 function isVisibleTranscriptEntry(item: SessionTranscriptEntry): boolean {
   return (
@@ -23,6 +35,23 @@ function isVisibleTranscriptEntry(item: SessionTranscriptEntry): boolean {
       item.kind === "tool_call" ||
       item.kind === "tool_output") &&
     item.role !== "system"
+  );
+}
+
+function findPromptElement(container: HTMLElement, promptId: string): HTMLElement | null {
+  const nodes = container.querySelectorAll<HTMLElement>("[data-prompt-id]");
+  for (const node of nodes) {
+    if (node.dataset.promptId === promptId) {
+      return node;
+    }
+  }
+  return null;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 }
 
@@ -1091,14 +1120,59 @@ export function TranscriptPanel(props: {
   const [previewedAttachment, setPreviewedAttachment] =
     useState<SessionTranscriptAttachment | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  const [promptEntries, setPromptEntries] = useState<SessionTranscriptEntry[] | null>(null);
+  const [promptsLoading, setPromptsLoading] = useState(false);
+  const [activePromptId, setActivePromptId] = useState<string | null>(null);
+  const [jumpingPromptId, setJumpingPromptId] = useState<string | null>(null);
+  const [pendingJumpPromptId, setPendingJumpPromptId] = useState<string | null>(null);
+  const [pendingScrollToTop, setPendingScrollToTop] = useState(false);
+  const [flashPrompt, setFlashPrompt] = useState<{ id: string; token: number } | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const previousScrollHeightRef = useRef<number>(0);
   const scrollToBottomRef = useRef(true);
+  const suppressScrollSpyUntilRef = useRef(0);
+  const isJumpingPromptRef = useRef(false);
+  const flashCounterRef = useRef(0);
+  const minimapLayout = usePromptMinimapLayout();
 
   useEffect(() => {
     scrollToBottomRef.current = true;
     previousScrollHeightRef.current = 0;
+    isJumpingPromptRef.current = false;
+    suppressScrollSpyUntilRef.current = 0;
+    setActivePromptId(null);
+    setJumpingPromptId(null);
+    setPendingJumpPromptId(null);
+    setPendingScrollToTop(false);
+    setFlashPrompt(null);
   }, [props.detail.threadId]);
+
+  useEffect(() => {
+    let active = true;
+    setPromptsLoading(true);
+    setPromptEntries(null);
+
+    void fetchAllUserPrompts(props.detail.threadId)
+      .then((entries) => {
+        if (active) {
+          setPromptEntries(entries);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setPromptEntries(null);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setPromptsLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [props.detail.threadId, props.transcriptRefreshToken]);
 
   useEffect(() => {
     let active = true;
@@ -1170,7 +1244,273 @@ export function TranscriptPanel(props: {
   const hiddenOlderCount = Math.max(0, (pageState?.totalItems ?? 0) - totalShown);
   const tt = (key: Parameters<typeof t>[1]) => t(props.uiLanguage, key);
   const messageGroups = useMemo(() => groupMessages(items), [items]);
+  const promptItems = useMemo(
+    () => buildUserPromptItems(promptEntries ?? items),
+    [promptEntries, items],
+  );
   const isLoadingEarlierRef = useRef(false);
+
+  const scrollToPromptElement = useCallback((promptId: string): boolean => {
+    const container = messagesContainerRef.current;
+    if (!container) {
+      return false;
+    }
+
+    const node = findPromptElement(container, promptId);
+    if (!node) {
+      return false;
+    }
+
+    suppressScrollSpyUntilRef.current = Date.now() + PROMPT_SPY_SUPPRESS_MS;
+    flashCounterRef.current += 1;
+    setFlashPrompt({ id: promptId, token: flashCounterRef.current });
+    node.scrollIntoView({
+      block: "start",
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
+    return true;
+  }, []);
+
+  const jumpToPrompt = useCallback(
+    async (promptId: string) => {
+      setActivePromptId(promptId);
+
+      if (scrollToPromptElement(promptId)) {
+        return;
+      }
+      if (isJumpingPromptRef.current || loading || !pageState?.hasMore) {
+        return;
+      }
+
+      isJumpingPromptRef.current = true;
+      setJumpingPromptId(promptId);
+      setLoading(true);
+      setError(null);
+
+      try {
+        let currentPage = pageState.page;
+        let hasMore: boolean = pageState.hasMore;
+        let lastPage = pageState;
+        const collected: SessionTranscriptEntry[] = [];
+        let found: boolean = false;
+
+        while (hasMore && !found) {
+          const nextPage = await fetchSessionTranscript(props.detail.threadId, {
+            page: currentPage + 1,
+            pageSize: pageState.pageSize,
+            includeHidden: false,
+            role: "all",
+          });
+          const nextItems = nextPage.items.filter(isVisibleTranscriptEntry);
+          if (nextItems.length > 0) {
+            collected.unshift(...nextItems);
+          }
+          if (nextItems.some((item) => item.id === promptId)) {
+            found = true;
+          }
+          currentPage = nextPage.page;
+          hasMore = nextPage.hasMore;
+          lastPage = nextPage;
+        }
+
+        if (collected.length > 0) {
+          setItems((previous) => [...collected, ...previous]);
+          setPageState(lastPage);
+        }
+        if (found) {
+          setPendingJumpPromptId(promptId);
+        }
+      } catch (nextError) {
+        setError(readableError(nextError, "Failed to load transcript"));
+      } finally {
+        setLoading(false);
+        setJumpingPromptId(null);
+        isJumpingPromptRef.current = false;
+      }
+    },
+    [loading, pageState, props.detail.threadId, scrollToPromptElement],
+  );
+
+  const handleHighlightPrompt = useCallback((promptId: string) => {
+    setActivePromptId(promptId);
+  }, []);
+
+  const handleJumpToPrompt = useCallback(
+    (promptId: string) => {
+      void jumpToPrompt(promptId);
+    },
+    [jumpToPrompt],
+  );
+
+  const scrollToTop = useCallback(async () => {
+    const container = messagesContainerRef.current;
+    if (!container) {
+      return;
+    }
+
+    if (!pageState?.hasMore) {
+      container.scrollTo({
+        top: 0,
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+      });
+      return;
+    }
+    if (isJumpingPromptRef.current || loading) {
+      return;
+    }
+
+    isJumpingPromptRef.current = true;
+    setLoading(true);
+    setError(null);
+
+    try {
+      let currentPage = pageState.page;
+      let hasMore: boolean = pageState.hasMore;
+      let lastPage = pageState;
+      const collected: SessionTranscriptEntry[] = [];
+
+      while (hasMore) {
+        const nextPage = await fetchSessionTranscript(props.detail.threadId, {
+          page: currentPage + 1,
+          pageSize: pageState.pageSize,
+          includeHidden: false,
+          role: "all",
+        });
+        const nextItems = nextPage.items.filter(isVisibleTranscriptEntry);
+        if (nextItems.length > 0) {
+          collected.unshift(...nextItems);
+        }
+        currentPage = nextPage.page;
+        hasMore = nextPage.hasMore;
+        lastPage = nextPage;
+      }
+
+      if (collected.length > 0) {
+        setItems((previous) => [...collected, ...previous]);
+        setPageState(lastPage);
+      }
+      setPendingScrollToTop(true);
+    } catch (nextError) {
+      setError(readableError(nextError, "Failed to load transcript"));
+    } finally {
+      setLoading(false);
+      isJumpingPromptRef.current = false;
+    }
+  }, [loading, pageState, props.detail.threadId]);
+
+  const handleScrollToTop = useCallback(() => {
+    void scrollToTop();
+  }, [scrollToTop]);
+
+  const updateActivePromptFromScroll = useCallback(() => {
+    if (Date.now() < suppressScrollSpyUntilRef.current) {
+      return;
+    }
+
+    const container = messagesContainerRef.current;
+    if (!container) {
+      return;
+    }
+
+    const nodes = container.querySelectorAll<HTMLElement>("[data-prompt-id]");
+    const positions = Array.from(nodes)
+      .map((node) => ({
+        id: node.dataset.promptId ?? "",
+        top: node.getBoundingClientRect().top,
+      }))
+      .filter((position) => Boolean(position.id));
+    const nextActiveId = resolveActivePromptId(
+      positions,
+      container.getBoundingClientRect().top,
+      PROMPT_SPY_THRESHOLD_PX,
+    );
+    setActivePromptId((previous) => {
+      const nextValue = nextActiveId ?? null;
+      return previous === nextValue ? previous : nextValue;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!flashPrompt) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setFlashPrompt((previous) => (previous?.token === flashPrompt.token ? null : previous));
+    }, PROMPT_JUMP_FLASH_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [flashPrompt]);
+
+  useEffect(() => {
+    if (!pendingJumpPromptId) {
+      return;
+    }
+    if (!items.some((item) => item.id === pendingJumpPromptId)) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      scrollToPromptElement(pendingJumpPromptId);
+      setPendingJumpPromptId(null);
+    });
+
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [items, pendingJumpPromptId, scrollToPromptElement]);
+
+  useEffect(() => {
+    if (!pendingScrollToTop) {
+      return;
+    }
+    if (items.length === 0) {
+      setPendingScrollToTop(false);
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      const container = messagesContainerRef.current;
+      if (container) {
+        container.scrollTop = 0;
+      }
+      setPendingScrollToTop(false);
+    });
+
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [items, pendingScrollToTop]);
+
+  useEffect(() => {
+    const container = messagesContainerRef.current;
+    if (!container) {
+      return;
+    }
+
+    let frame: number | null = null;
+    const scheduleUpdate = () => {
+      if (frame !== null) {
+        return;
+      }
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        updateActivePromptFromScroll();
+      });
+    };
+
+    container.addEventListener("scroll", scheduleUpdate, { passive: true });
+    scheduleUpdate();
+
+    return () => {
+      container.removeEventListener("scroll", scheduleUpdate);
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+      }
+    };
+  }, [items, updateActivePromptFromScroll]);
 
   const toggleGroup = useCallback((groupId: string) => {
     setExpandedGroups((previous) => {
@@ -1249,56 +1589,111 @@ export function TranscriptPanel(props: {
 
   return (
     <section className="chat-view-shell">
-      <div className="chat-messages" ref={messagesContainerRef}>
-        {pageState?.hasMore ? (
-          <div className="load-more">
-            <button className="btn-sm" onClick={() => void loadEarlier()} type="button">
-              {loading
-                ? tt("loading")
-                : `${tt("loadEarlierMessages")} (${Math.min(hiddenOlderCount, pageState.pageSize)})`}
-            </button>
+      <div className="chat-transcript-body">
+        <div className="chat-messages" ref={messagesContainerRef}>
+          {pageState?.hasMore ? (
+            <div className="load-more">
+              <button className="btn-sm" onClick={() => void loadEarlier()} type="button">
+                {loading
+                  ? tt("loading")
+                  : `${tt("loadEarlierMessages")} (${Math.min(hiddenOlderCount, pageState.pageSize)})`}
+              </button>
+            </div>
+          ) : null}
+
+          {error ? <div className="error-banner transcript-error">{error}</div> : null}
+          {!loading && items.length === 0 ? (
+            <div className="empty-note">{tt("noTranscript")}</div>
+          ) : null}
+
+          <div className="messages-container">
+            {messageGroups.map((group) => {
+              if (group.type === "thinking") {
+                return (
+                  <ThinkingChain
+                    expanded={expandedGroups.has(group.id)}
+                    group={group}
+                    key={group.id}
+                    onPreviewAttachment={setPreviewedAttachment}
+                    onToggle={() => toggleGroup(group.id)}
+                    uiLanguage={props.uiLanguage}
+                  />
+                );
+              }
+
+              return group.messages.map((item) => {
+                const isFlashing = flashPrompt?.id === item.id;
+
+                return (
+                  <article
+                    className={isFlashing ? "message-turn prompt-jump-flash" : "message-turn"}
+                    data-prompt-id={item.role === "user" ? item.id : undefined}
+                    data-role={item.role}
+                    key={item.id}
+                  >
+                    <MarkdownMessage
+                      attachments={item.attachments}
+                      content={item.content}
+                      onPreviewAttachment={setPreviewedAttachment}
+                      uiLanguage={props.uiLanguage}
+                    />
+                  </article>
+                );
+              });
+            })}
           </div>
-        ) : null}
-
-        {error ? <div className="error-banner transcript-error">{error}</div> : null}
-        {!loading && items.length === 0 ? (
-          <div className="empty-note">{tt("noTranscript")}</div>
-        ) : null}
-
-        <div className="messages-container">
-          {messageGroups.map((group) => {
-            if (group.type === "thinking") {
-              return (
-                <ThinkingChain
-                  expanded={expandedGroups.has(group.id)}
-                  group={group}
-                  key={group.id}
-                  onPreviewAttachment={setPreviewedAttachment}
-                  onToggle={() => toggleGroup(group.id)}
-                  uiLanguage={props.uiLanguage}
-                />
-              );
-            }
-
-            return group.messages.map((item) => (
-              <article className="message-turn" data-role={item.role} key={item.id}>
-                <div className="turn-header">
-                  <div className="turn-header-left">
-                    <span className={`message-role ${transcriptTone(item.role)}`}>
-                      {transcriptRoleLabel(item.role, props.uiLanguage)}
-                    </span>
-                  </div>
-                </div>
-                <MarkdownMessage
-                  attachments={item.attachments}
-                  content={item.content}
-                  onPreviewAttachment={setPreviewedAttachment}
-                  uiLanguage={props.uiLanguage}
-                />
-              </article>
-            ));
-          })}
         </div>
+
+        {minimapLayout.minimapHidden ? (
+          <button
+            aria-controls="prompt-minimap-panel"
+            aria-expanded={false}
+            aria-label={tt("minimapShow")}
+            className="prompt-minimap-restore"
+            onClick={minimapLayout.showMinimap}
+            title={tt("minimapShow")}
+            type="button"
+          >
+            <svg
+              aria-hidden="true"
+              className="prompt-minimap-icon"
+              focusable="false"
+              viewBox="0 0 20 20"
+            >
+              <rect height="13" rx="2" width="15" x="2.5" y="3.5" />
+              <path d="M12 3.5v13M7.5 8l2 2-2 2" />
+            </svg>
+            <span>{tt("minimapTitle")}</span>
+          </button>
+        ) : (
+          <>
+            <div
+              aria-controls="prompt-minimap-panel"
+              aria-label={tt("minimapResize")}
+              aria-orientation="vertical"
+              aria-valuemax={PROMPT_MINIMAP_MAX_WIDTH}
+              aria-valuemin={PROMPT_MINIMAP_MIN_WIDTH}
+              aria-valuenow={minimapLayout.minimapWidth}
+              className="prompt-minimap-splitter"
+              onKeyDown={minimapLayout.handleMinimapSplitterKeyDown}
+              onPointerDown={minimapLayout.startMinimapResize}
+              role="separator"
+              tabIndex={0}
+            />
+            <UserPromptMinimap
+              activePromptId={activePromptId}
+              items={promptItems}
+              jumpingPromptId={jumpingPromptId}
+              loading={promptsLoading}
+              onHide={minimapLayout.hideMinimap}
+              onHighlightPrompt={handleHighlightPrompt}
+              onJumpToPrompt={handleJumpToPrompt}
+              onScrollToTop={handleScrollToTop}
+              uiLanguage={props.uiLanguage}
+              width={minimapLayout.minimapWidth}
+            />
+          </>
+        )}
       </div>
 
       {previewedAttachment ? (

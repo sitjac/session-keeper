@@ -5,6 +5,7 @@ import type {
   SessionDeleteResult,
   SessionDetail,
   SessionsResponse,
+  SessionTranscriptEntry,
   SessionTranscriptPage,
 } from "./types.js";
 
@@ -100,6 +101,36 @@ export async function fetchSessionTranscript(
     url.searchParams.set("query", params.query);
   }
   return requestJson<SessionTranscriptPage>(url.toString());
+}
+
+export async function fetchAllUserPrompts(threadId: string): Promise<SessionTranscriptEntry[]> {
+  const pageSize = 200;
+  const firstPage = await fetchSessionTranscript(threadId, {
+    page: 1,
+    pageSize,
+    includeHidden: false,
+    role: "user",
+  });
+
+  if (!firstPage.hasMore) {
+    return firstPage.items;
+  }
+
+  const pages: SessionTranscriptEntry[][] = [firstPage.items];
+  for (let page = 2; page <= firstPage.totalPages; page += 1) {
+    const nextPage = await fetchSessionTranscript(threadId, {
+      page,
+      pageSize,
+      includeHidden: false,
+      role: "user",
+    });
+    pages.push(nextPage.items);
+    if (!nextPage.hasMore) {
+      break;
+    }
+  }
+
+  return pages.reverse().flat();
 }
 
 export async function renameSession(threadId: string, name: string): Promise<RenameApplyResponse> {
