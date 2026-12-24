@@ -20,6 +20,15 @@
   --shadow: 0 12px 32px rgba(20, 26, 36, 0.1);
   --scrollbar-thumb: #c7cdd6;
   --scrollbar-thumb-hover: #aeb6c2;
+  --syntax-comment: #6b7280;
+  --syntax-keyword: #9333ea;
+  --syntax-string: #15803d;
+  --syntax-number: #b45309;
+  --syntax-title: #1d4ed8;
+  --syntax-attr: #0f766e;
+  --syntax-builtin: #b45309;
+  --syntax-meta: #6b7280;
+  --syntax-tag: #b42318;
 }
 
 :root[data-theme="dark"] {
@@ -40,6 +49,15 @@
   --shadow: 0 18px 42px rgba(0, 0, 0, 0.44);
   --scrollbar-thumb: #454e5c;
   --scrollbar-thumb-hover: #5c6778;
+  --syntax-comment: #7f8a9a;
+  --syntax-keyword: #c792ea;
+  --syntax-string: #a5d6a7;
+  --syntax-number: #f78c6c;
+  --syntax-title: #82aaff;
+  --syntax-attr: #7fdbca;
+  --syntax-builtin: #ffcb6b;
+  --syntax-meta: #8b97a8;
+  --syntax-tag: #f07178;
 }
 
 * {
@@ -953,6 +971,7 @@ pre {
 }
 
 .message-markdown .markdown-code-block-shell {
+  position: relative;
   max-width: 100%;
   min-width: 0;
   margin: 0 0 12px;
@@ -966,8 +985,35 @@ pre {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 32px;
-  padding: 6px 8px 0 12px;
+  padding: 9px 12px 0;
+}
+
+.markdown-code-block-copy {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.markdown-code-block-shell:hover .markdown-code-block-copy,
+.markdown-code-block-shell:focus-within .markdown-code-block-copy {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .markdown-code-block-copy {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.markdown-code-block-copy .markdown-block-copy-button {
+  margin-left: 0;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
 .message-markdown .markdown-code-language {
@@ -984,15 +1030,15 @@ pre {
 .markdown-block-copy-button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
   margin-left: auto;
   border: 0;
   border-radius: 6px;
-  padding: 2px 6px;
+  padding: 0;
   color: var(--muted);
   background: transparent;
-  font-size: 11px;
-  line-height: 1.5;
 }
 
 .markdown-block-copy-button:hover:not(:disabled) {
@@ -1038,8 +1084,12 @@ pre {
   overflow: auto;
   border: 0;
   border-radius: 0;
-  padding: 8px 12px 12px;
+  padding: 8px 42px 12px 12px;
   background: transparent;
+}
+
+.message-markdown .markdown-code-block-toolbar + .markdown-code-block {
+  padding-top: 4px;
 }
 
 .message-markdown .markdown-code-block code {
@@ -1048,6 +1098,73 @@ pre {
   padding: 0;
   background: transparent;
   white-space: pre;
+}
+
+.message-markdown .hljs-comment,
+.message-markdown .hljs-quote {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+
+.message-markdown .hljs-keyword,
+.message-markdown .hljs-selector-tag,
+.message-markdown .hljs-literal,
+.message-markdown .hljs-section,
+.message-markdown .hljs-doctag,
+.message-markdown .hljs-type,
+.message-markdown .hljs-name {
+  color: var(--syntax-keyword);
+}
+
+.message-markdown .hljs-string,
+.message-markdown .hljs-regexp,
+.message-markdown .hljs-addition,
+.message-markdown .hljs-attribute {
+  color: var(--syntax-string);
+}
+
+.message-markdown .hljs-number,
+.message-markdown .hljs-symbol,
+.message-markdown .hljs-bullet,
+.message-markdown .hljs-link {
+  color: var(--syntax-number);
+}
+
+.message-markdown .hljs-title,
+.message-markdown .hljs-property {
+  color: var(--syntax-title);
+}
+
+.message-markdown .hljs-attr,
+.message-markdown .hljs-variable,
+.message-markdown .hljs-template-variable,
+.message-markdown .hljs-selector-class,
+.message-markdown .hljs-selector-attr,
+.message-markdown .hljs-selector-pseudo {
+  color: var(--syntax-attr);
+}
+
+.message-markdown .hljs-built_in,
+.message-markdown .hljs-builtin-name {
+  color: var(--syntax-builtin);
+}
+
+.message-markdown .hljs-meta,
+.message-markdown .hljs-meta .hljs-keyword {
+  color: var(--syntax-meta);
+}
+
+.message-markdown .hljs-tag,
+.message-markdown .hljs-deletion {
+  color: var(--syntax-tag);
+}
+
+.message-markdown .hljs-emphasis {
+  font-style: italic;
+}
+
+.message-markdown .hljs-strong {
+  font-weight: 650;
 }
 
 .message-markdown .markdown-table-scroller {

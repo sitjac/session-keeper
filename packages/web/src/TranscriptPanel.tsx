@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { fetchAllUserPrompts, fetchSessionTranscript } from "./api.js";
 import { copyTextToClipboard } from "./clipboard.js";
+import { highlightCode } from "./code-highlight.js";
 import {
   buildUserPromptItems,
   resolveActivePromptId,
@@ -459,20 +460,38 @@ function MarkdownCodeBlock(props: {
   uiLanguage: UiLanguage;
 }) {
   const language = props.block.language?.trim();
+  const highlighted = useMemo(
+    () => highlightCode(props.block.content, language),
+    [props.block.content, language],
+  );
 
   return (
     <div className="markdown-code-block-shell">
-      <div className="markdown-code-block-toolbar">
-        {language ? <span className="markdown-code-language">{language}</span> : null}
+      {language ? (
+        <div className="markdown-code-block-toolbar">
+          <span className="markdown-code-language">{language}</span>
+        </div>
+      ) : null}
+      <pre className="markdown-code-block">
+        <code className="hljs" data-language={language}>
+          {highlighted.tokens.map((token, index) =>
+            token.className ? (
+              <span className={token.className} key={`${index}-${token.className}`}>
+                {token.text}
+              </span>
+            ) : (
+              token.text
+            ),
+          )}
+        </code>
+      </pre>
+      <div className="markdown-code-block-copy">
         <BlockCopyButton
           idleLabel={t(props.uiLanguage, "copyCodeBlock")}
           text={props.block.content}
           uiLanguage={props.uiLanguage}
         />
       </div>
-      <pre className="markdown-code-block">
-        <code data-language={language}>{props.block.content}</code>
-      </pre>
     </div>
   );
 }
@@ -485,7 +504,6 @@ function BlockCopyButton(props: { idleLabel: string; text: string; uiLanguage: U
       : copyState === "failed"
         ? t(props.uiLanguage, "copyMessageFailed")
         : props.idleLabel;
-  const visibleLabel = copyState === "idle" ? t(props.uiLanguage, "copyMessage") : label;
 
   return (
     <button
@@ -497,7 +515,6 @@ function BlockCopyButton(props: { idleLabel: string; text: string; uiLanguage: U
       type="button"
     >
       {copyState === "copied" ? <CheckIcon /> : <CopyIcon />}
-      <span>{visibleLabel}</span>
     </button>
   );
 }
@@ -668,7 +685,6 @@ function MessageCopyButton(props: { markdownContent: string; uiLanguage: UiLangu
       type="button"
     >
       {copyState === "copied" ? <CheckIcon /> : <CopyIcon />}
-      <span className="turn-copy-format">MD</span>
     </button>
   );
 }
