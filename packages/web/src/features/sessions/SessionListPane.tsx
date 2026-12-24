@@ -5,16 +5,21 @@ import type { UiLanguage } from "../../i18n.js";
 import { t } from "../../i18n.js";
 import type { SessionSearchMatch, SessionSummary } from "../../types.js";
 import { addAppTransitionType } from "../../view-transitions.js";
+import type { SessionGroupingMode } from "./session-list-pane-utils.js";
 import {
   collapseAllWorkspaceIds,
+  formatDayGroupLabel,
   getWorkspaceBulkActionState,
+  groupSessionsByDay,
   groupSessionsByWorkspace,
   pruneCollapsedWorkspaceIds,
+  sessionDayKey,
 } from "./session-list-pane-utils.js";
 
 const SESSION_CONTEXT_MENU_WIDTH = 220;
 const SESSION_CONTEXT_MENU_HEIGHT = 104;
 const SESSION_CONTEXT_MENU_MARGIN = 12;
+const GROUPING_MODE_STORAGE_KEY = "session-keeper.grouping-mode";
 
 function renderSnippet(match: SessionSearchMatch): React.ReactNode {
   if (match.ranges.length === 0) {
@@ -56,35 +61,82 @@ export function SessionListPane(props: {
     y: number;
   } | null>(null);
   const [searchDraft, setSearchDraft] = React.useState(props.search);
-  const [collapsedWorkspaceIds, setCollapsedWorkspaceIds] = React.useState<Set<string>>(
-    () => new Set(),
-  );
+  const [groupingMode, setGroupingMode] = React.useState<SessionGroupingMode>(() => {
+    if (typeof window === "undefined") {
+      return "workspace";
+    }
+    try {
+      return window.localStorage.getItem(GROUPING_MODE_STORAGE_KEY) === "day" ? "day" : "workspace";
+    } catch {
+      return "workspace";
+    }
+  });
+  const [groupingMenuOpen, setGroupingMenuOpen] = React.useState(false);
+  const [collapsedGroupIdsByMode, setCollapsedGroupIdsByMode] = React.useState<
+    Record<SessionGroupingMode, Set<string>>
+  >(() => ({
+    workspace: new Set(),
+    day: new Set(),
+  }));
   const contextMenuRef = React.useRef<HTMLDivElement | null>(null);
   const contextMenuActionRef = React.useRef<HTMLButtonElement | null>(null);
+  const groupingMenuRef = React.useRef<HTMLDivElement | null>(null);
+  const groupingMenuTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const searchCommitTimerRef = React.useRef<number | null>(null);
   const searchComposingRef = React.useRef(false);
-  const workspaceGroups = React.useMemo(
-    () => groupSessionsByWorkspace(props.sessions),
-    [props.sessions],
-  );
-  const workspaceIds = React.useMemo(
-    () => workspaceGroups.map((workspace) => workspace.workspaceId),
-    [workspaceGroups],
-  );
   const tt = React.useCallback(
     (key: Parameters<typeof t>[1]) => t(props.uiLanguage, key),
     [props.uiLanguage],
   );
-  const bulkActionState = React.useMemo(
-    () => getWorkspaceBulkActionState(workspaceIds, collapsedWorkspaceIds),
-    [collapsedWorkspaceIds, workspaceIds],
-  );
-  const selectedWorkspaceId = React.useMemo(
+  const sessionGroups = React.useMemo(
     () =>
-      props.selectedId
-        ? props.sessions.find((session) => session.threadId === props.selectedId)?.workspaceId
-        : undefined,
-    [props.selectedId, props.sessions],
+      groupingMode === "workspace"
+        ? groupSessionsByWorkspace(props.sessions).map((workspace) => ({
+            groupId: workspace.workspaceId,
+            groupLabel: workspace.workspaceLabel,
+            sessions: workspace.sessions,
+          }))
+        : groupSessionsByDay(props.sessions).map((day) => ({
+            groupId: day.dayKey,
+            groupLabel: formatDayGroupLabel(day.dayKey, props.uiLanguage),
+            sessions: day.sessions,
+          })),
+    [groupingMode, props.sessions, props.uiLanguage],
+  );
+  const groupIds = React.useMemo(
+    () => sessionGroups.map((group) => group.groupId),
+    [sessionGroups],
+  );
+  const collapsedGroupIds = collapsedGroupIdsByMode[groupingMode];
+  const bulkActionState = React.useMemo(
+    () => getWorkspaceBulkActionState(groupIds, collapsedGroupIds),
+    [collapsedGroupIds, groupIds],
+  );
+  const selectedGroupId = React.useMemo(() => {
+    if (!props.selectedId) {
+      return undefined;
+    }
+    const selectedSession = props.sessions.find((session) => session.threadId === props.selectedId);
+    if (!selectedSession) {
+      return undefined;
+    }
+    return groupingMode === "workspace"
+      ? selectedSession.workspaceId
+      : sessionDayKey(selectedSession.createdAt);
+  }, [groupingMode, props.selectedId, props.sessions]);
+
+  const setActiveCollapsedGroupIds = React.useCallback(
+    (updater: (previous: Set<string>) => Set<string>) => {
+      setCollapsedGroupIdsByMode((previous) => {
+        const current = previous[groupingMode];
+        const next = updater(current);
+        if (next === current) {
+          return previous;
+        }
+        return { ...previous, [groupingMode]: next };
+      });
+    },
+    [groupingMode],
   );
 
   React.useEffect(() => {
@@ -92,31 +144,36 @@ export function SessionListPane(props: {
   }, [props.search]);
 
   React.useEffect(() => {
-    setCollapsedWorkspaceIds((previous) => {
-      const pruned = pruneCollapsedWorkspaceIds(workspaceIds, previous);
-      if (
-        pruned.size === previous.size &&
-        [...pruned].every((workspaceId) => previous.has(workspaceId))
-      ) {
+    try {
+      window.localStorage.setItem(GROUPING_MODE_STORAGE_KEY, groupingMode);
+    } catch {
+      // Ignore storage failures (private mode, blocked storage, etc.).
+    }
+  }, [groupingMode]);
+
+  React.useEffect(() => {
+    setActiveCollapsedGroupIds((previous) => {
+      const pruned = pruneCollapsedWorkspaceIds(groupIds, previous);
+      if (pruned.size === previous.size && [...pruned].every((groupId) => previous.has(groupId))) {
         return previous;
       }
       return new Set(pruned);
     });
-  }, [workspaceIds]);
+  }, [groupIds, setActiveCollapsedGroupIds]);
 
   React.useEffect(() => {
-    if (!selectedWorkspaceId) {
+    if (!selectedGroupId) {
       return;
     }
-    setCollapsedWorkspaceIds((previous) => {
-      if (!previous.has(selectedWorkspaceId)) {
+    setActiveCollapsedGroupIds((previous) => {
+      if (!previous.has(selectedGroupId)) {
         return previous;
       }
       const next = new Set(previous);
-      next.delete(selectedWorkspaceId);
+      next.delete(selectedGroupId);
       return next;
     });
-  }, [selectedWorkspaceId]);
+  }, [selectedGroupId, setActiveCollapsedGroupIds]);
 
   React.useEffect(() => {
     return () => {
@@ -125,6 +182,34 @@ export function SessionListPane(props: {
       }
     };
   }, []);
+
+  React.useEffect(() => {
+    if (!groupingMenuOpen) {
+      return;
+    }
+
+    const closeOnPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && groupingMenuRef.current?.contains(target)) {
+        return;
+      }
+      setGroupingMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setGroupingMenuOpen(false);
+        groupingMenuTriggerRef.current?.focus();
+      }
+    };
+
+    window.addEventListener("pointerdown", closeOnPointerDown);
+    window.addEventListener("keydown", closeOnEscape);
+
+    return () => {
+      window.removeEventListener("pointerdown", closeOnPointerDown);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [groupingMenuOpen]);
 
   React.useEffect(() => {
     if (!contextMenu) {
@@ -233,24 +318,32 @@ export function SessionListPane(props: {
     [props, tt],
   );
 
-  const toggleWorkspace = React.useCallback((workspaceId: string) => {
-    setCollapsedWorkspaceIds((previous) => {
-      const next = new Set(previous);
-      if (next.has(workspaceId)) {
-        next.delete(workspaceId);
-      } else {
-        next.add(workspaceId);
-      }
-      return next;
-    });
-  }, []);
+  const toggleGroup = React.useCallback(
+    (groupId: string) => {
+      setActiveCollapsedGroupIds((previous) => {
+        const next = new Set(previous);
+        if (next.has(groupId)) {
+          next.delete(groupId);
+        } else {
+          next.add(groupId);
+        }
+        return next;
+      });
+    },
+    [setActiveCollapsedGroupIds],
+  );
 
-  const collapseAllWorkspaces = React.useCallback(() => {
-    setCollapsedWorkspaceIds(collapseAllWorkspaceIds(workspaceIds));
-  }, [workspaceIds]);
+  const collapseAllGroups = React.useCallback(() => {
+    setActiveCollapsedGroupIds(() => collapseAllWorkspaceIds(groupIds));
+  }, [groupIds, setActiveCollapsedGroupIds]);
 
-  const expandAllWorkspaces = React.useCallback(() => {
-    setCollapsedWorkspaceIds(new Set());
+  const expandAllGroups = React.useCallback(() => {
+    setActiveCollapsedGroupIds(() => new Set());
+  }, [setActiveCollapsedGroupIds]);
+
+  const selectGroupingMode = React.useCallback((mode: SessionGroupingMode) => {
+    setGroupingMode(mode);
+    setGroupingMenuOpen(false);
   }, []);
 
   const contextMenuPosition = React.useMemo(() => {
@@ -286,11 +379,10 @@ export function SessionListPane(props: {
     >
       <header className="view-header session-list-header">
         <div className="session-list-heading">
-          <p className="panel-kicker">{tt("conversationArchive")}</p>
           <h2>{tt("sessions")}</h2>
           <p className="session-list-summary">
-            {workspaceGroups.length} {tt("workspaces")} · {props.sessions.length}{" "}
-            {tt("sessionCountSuffix")}
+            {sessionGroups.length} {tt(groupingMode === "workspace" ? "workspaces" : "days")} ·{" "}
+            {props.sessions.length} {tt("sessionCountSuffix")}
           </p>
         </div>
         <div className="header-actions">
@@ -309,20 +401,28 @@ export function SessionListPane(props: {
             </svg>
           </button>
           <button
-            className="btn-sm"
-            disabled={!bulkActionState.canCollapseAll}
-            onClick={collapseAllWorkspaces}
+            aria-label={
+              bulkActionState.canCollapseAll
+                ? tt("collapseAllWorkspaces")
+                : tt("expandAllWorkspaces")
+            }
+            className="btn-icon"
+            disabled={!bulkActionState.canCollapseAll && !bulkActionState.canExpandAll}
+            onClick={bulkActionState.canCollapseAll ? collapseAllGroups : expandAllGroups}
+            title={
+              bulkActionState.canCollapseAll
+                ? tt("collapseAllWorkspaces")
+                : tt("expandAllWorkspaces")
+            }
             type="button"
           >
-            {tt("collapseAllWorkspaces")}
-          </button>
-          <button
-            className="btn-sm"
-            disabled={!bulkActionState.canExpandAll}
-            onClick={expandAllWorkspaces}
-            type="button"
-          >
-            {tt("expandAllWorkspaces")}
+            <svg aria-hidden="true" className="session-pane-toggle-icon" viewBox="0 0 20 20">
+              {bulkActionState.canCollapseAll ? (
+                <path d="M5 9l5-5 5 5M5 15l5-5 5 5" />
+              ) : (
+                <path d="M5 5l5 5 5-5M5 11l5 5 5-5" />
+              )}
+            </svg>
           </button>
           <button
             className="btn-refresh"
@@ -384,6 +484,45 @@ export function SessionListPane(props: {
             {props.uiLanguage === "zh-CN" ? "清空" : "Clear"}
           </button>
         ) : null}
+        <div className="grouping-menu" ref={groupingMenuRef}>
+          <button
+            aria-expanded={groupingMenuOpen}
+            aria-haspopup="menu"
+            aria-label={tt("groupSessions")}
+            className="btn-sm grouping-menu-trigger"
+            onClick={() => setGroupingMenuOpen((open) => !open)}
+            ref={groupingMenuTriggerRef}
+            title={tt("groupSessions")}
+            type="button"
+          >
+            {tt(groupingMode === "workspace" ? "groupByWorkspace" : "groupByDay")}
+            <span aria-hidden="true" className="grouping-menu-caret">
+              ▾
+            </span>
+          </button>
+          {groupingMenuOpen ? (
+            <div className="grouping-menu-panel" role="menu">
+              {(
+                [
+                  ["workspace", "groupByWorkspace"],
+                  ["day", "groupByDay"],
+                ] as const
+              ).map(([mode, labelKey]) => (
+                <button
+                  aria-checked={groupingMode === mode}
+                  className="grouping-menu-item"
+                  key={mode}
+                  onClick={() => selectGroupingMode(mode)}
+                  role="menuitemradio"
+                  type="button"
+                >
+                  <span>{tt(labelKey)}</span>
+                  {groupingMode === mode ? <span aria-hidden="true">✓</span> : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <div className="session-list">
@@ -393,23 +532,23 @@ export function SessionListPane(props: {
         {!props.loadingSessions && props.sessions.length === 0 ? (
           <div className="history-empty">{props.error ? tt("apiNotReady") : tt("noSessions")}</div>
         ) : null}
-        {workspaceGroups.map((workspace) => (
-          <section className="workspace-session-group" key={workspace.workspaceId}>
+        {sessionGroups.map((group) => (
+          <section className="workspace-session-group" key={group.groupId}>
             <button
-              aria-expanded={!collapsedWorkspaceIds.has(workspace.workspaceId)}
+              aria-expanded={!collapsedGroupIds.has(group.groupId)}
               className="workspace-toggle"
-              onClick={() => toggleWorkspace(workspace.workspaceId)}
+              onClick={() => toggleGroup(group.groupId)}
               type="button"
             >
               <span className="workspace-chevron" aria-hidden="true">
-                {collapsedWorkspaceIds.has(workspace.workspaceId) ? "›" : "⌄"}
+                {collapsedGroupIds.has(group.groupId) ? "›" : "⌄"}
               </span>
-              <span className="workspace-group-title">{workspace.workspaceLabel}</span>
-              <span className="workspace-group-count">{workspace.sessions.length}</span>
+              <span className="workspace-group-title">{group.groupLabel}</span>
+              <span className="workspace-group-count">{group.sessions.length}</span>
             </button>
-            {!collapsedWorkspaceIds.has(workspace.workspaceId) ? (
+            {!collapsedGroupIds.has(group.groupId) ? (
               <div className="workspace-session-list">
-                {workspace.sessions.map((session) => (
+                {group.sessions.map((session) => (
                   <div
                     className={
                       props.selectedId === session.threadId ? "session-row active" : "session-row"

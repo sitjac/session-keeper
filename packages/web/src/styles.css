@@ -227,15 +227,6 @@ pre {
   align-items: center;
 }
 
-.panel-kicker {
-  margin: 0 0 3px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-  text-transform: uppercase;
-}
-
 .session-list-heading h2,
 .editable-title {
   margin: 0;
@@ -369,7 +360,58 @@ pre {
 .session-list-toolbar {
   padding: 0 12px 12px;
   display: flex;
+  align-items: center;
   gap: 8px;
+}
+
+.grouping-menu {
+  position: relative;
+  flex: none;
+}
+
+.grouping-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.grouping-menu-caret {
+  font-size: 10px;
+  line-height: 1;
+  opacity: 0.7;
+}
+
+.grouping-menu-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  width: 190px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 6px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.grouping-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--text);
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+}
+
+.grouping-menu-item:hover {
+  background: var(--panel-muted);
 }
 
 .chat-search {
