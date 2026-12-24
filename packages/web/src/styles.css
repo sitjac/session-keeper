@@ -1088,9 +1088,9 @@ pre {
   min-width: 0;
   margin: 0;
   align-self: flex-start;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
   overflow: hidden;
 }
 
@@ -1099,114 +1099,209 @@ pre {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 9px 13px;
+  padding: 10px 12px;
   border: 0;
-  background: color-mix(in srgb, var(--panel-muted) 55%, transparent);
+  background: transparent;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
   transition: background 0.15s ease;
 }
 
 .thinking-chain-header:hover {
-  background: var(--panel-muted);
+  background: color-mix(in srgb, var(--panel-muted) 50%, transparent);
 }
 
-.thinking-chain-icon {
+.thinking-chain-header:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  outline-offset: -2px;
+}
+
+.thinking-chain-chevron {
+  width: 14px;
+  height: 14px;
   flex: 0 0 auto;
-  font-size: 9px;
   color: var(--muted);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
   transition: transform 0.15s ease;
+}
+
+.thinking-chain-chevron.is-expanded {
+  transform: rotate(90deg);
 }
 
 .thinking-chain-label {
   flex: 0 0 auto;
-  font-weight: 600;
+  color: var(--text);
+  font-weight: 650;
+}
+
+.thinking-chain-meta {
+  flex: 0 0 auto;
   color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
 }
 
 .thinking-chain-preview {
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--muted);
-  opacity: 0.72;
-  font-size: 12px;
 }
 
 .thinking-chain-content {
-  padding: 12px 14px 14px;
-  border-top: 1px solid var(--border);
-  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
 }
 
-.thinking-chain-content .message-turn {
-  margin-bottom: 12px;
-}
-
-.thinking-chain-content .message-turn:last-child {
-  margin-bottom: 0;
-}
-
-.thinking-chain-content .turn-body,
-.thinking-chain-content .message-turn[data-role="assistant"] .turn-body,
-.thinking-chain-content .message-turn[data-role="user"] .turn-body {
-  max-width: 100%;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-  background: transparent;
-  font-size: 13px;
-  opacity: 0.92;
-}
-
-.tool-message {
-  margin-bottom: 12px;
-  border: 1px solid var(--border);
+.thinking-step {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
   border-radius: 10px;
   background: var(--panel);
-  overflow: hidden;
 }
 
-.tool-message:last-child {
+.thinking-step-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  color: var(--muted);
+  background: color-mix(in srgb, var(--panel-muted) 40%, transparent);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.thinking-step-header svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+}
+
+.thinking-step-body {
+  padding: 2px 12px 10px;
+}
+
+.thinking-step-reasoning {
+  border-color: color-mix(in srgb, var(--border) 76%, transparent);
+  background: color-mix(in srgb, var(--panel-muted) 30%, transparent);
+}
+
+.thinking-step-reasoning .thinking-step-header {
+  border-bottom-color: transparent;
+  padding-bottom: 2px;
+  background: transparent;
+}
+
+.thinking-step-assistant .thinking-step-header {
+  border-bottom-color: transparent;
+  padding-bottom: 2px;
+  background: transparent;
+}
+
+.thinking-markdown {
+  width: 100%;
+  min-width: 0;
+  color: color-mix(in srgb, var(--text) 84%, transparent);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.thinking-markdown .message-markdown {
+  width: 100%;
+  max-width: 100%;
+}
+
+.thinking-markdown p {
+  margin: 8px 0;
+}
+
+.thinking-markdown ul,
+.thinking-markdown ol {
+  margin: 8px 0;
+}
+
+.thinking-markdown > .message-markdown > .message-markdown-content > :first-child {
+  margin-top: 6px;
+}
+
+.thinking-markdown > .message-markdown > .message-markdown-content > :last-child {
   margin-bottom: 0;
 }
 
-.tool-message-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  background: var(--panel-muted);
-  border-bottom: 1px solid var(--border);
-  font-size: 11px;
-  font-weight: 500;
+.thinking-tool-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.tool-message-label {
+.thinking-tool-section + .thinking-tool-section {
+  border-top: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+}
+
+.thinking-tool-section-label {
+  padding: 7px 12px 0;
   color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
-.tool-message-name {
-  color: var(--accent);
+.thinking-tool-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 5px 12px 0;
+  color: var(--muted);
   font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
 }
 
-.tool-message-content {
+.thinking-tool-meta-item {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.thinking-tool-code {
+  max-height: 280px;
   margin: 0;
-  padding: 10px;
-  font-size: 12px;
-  line-height: 1.5;
+  overflow: auto;
+  padding: 8px 12px 10px;
+  color: var(--text);
   font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 320px;
-  overflow: auto;
-  color: var(--text);
-  background: var(--panel);
+}
+
+.thinking-tool-code.is-output {
+  color: color-mix(in srgb, var(--text) 86%, transparent);
 }
 
 /* Lightbox */

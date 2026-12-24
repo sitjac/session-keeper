@@ -16,6 +16,16 @@ import type {
 const TRANSCRIPT_PAGE_SIZE = 30;
 const COPY_FEEDBACK_MS = 1_600;
 
+function isVisibleTranscriptEntry(item: SessionTranscriptEntry): boolean {
+  return (
+    (item.kind === "message" ||
+      item.kind === "reasoning" ||
+      item.kind === "tool_call" ||
+      item.kind === "tool_output") &&
+    item.role !== "system"
+  );
+}
+
 type CopyState = "copied" | "failed" | "idle";
 
 type MessageGroup = {
@@ -686,7 +696,8 @@ function groupMessages(items: SessionTranscriptEntry[]): MessageGroup[] {
       } else if (lastAssistantIndex >= 0) {
         // Multiple messages: fold everything except the last assistant message
         const lastAssistantMessage = turnMessages[lastAssistantIndex];
-        const thinkingMessages = turnMessages.filter((_, index) => index !== lastAssistantIndex);
+        const thinkingMessages = turnMessages.slice(0, lastAssistantIndex);
+        const trailingMessages = turnMessages.slice(lastAssistantIndex + 1);
 
         if (thinkingMessages.length > 0) {
           groups.push({
@@ -700,6 +711,14 @@ function groupMessages(items: SessionTranscriptEntry[]): MessageGroup[] {
           groups.push({
             type: "response",
             messages: [lastAssistantMessage],
+            id: `group-${groupIndex++}`,
+          });
+        }
+
+        if (trailingMessages.length > 0) {
+          groups.push({
+            type: "thinking",
+            messages: trailingMessages,
             id: `group-${groupIndex++}`,
           });
         }
@@ -721,38 +740,277 @@ function groupMessages(items: SessionTranscriptEntry[]): MessageGroup[] {
 }
 
 function formatToolContent(content: string): string {
-  try {
-    // Try to parse as JSON and format it
-    const parsed = JSON.parse(content);
-    return JSON.stringify(parsed, null, 2);
-  } catch {
-    // If not JSON, return as is
-    return content;
+  const trimmed = content.trim();
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    try {
+      return JSON.stringify(JSON.parse(trimmed), null, 2);
+    } catch {
+      return content;
+    }
   }
+  return content;
 }
 
-function ToolCallMessage(props: { item: SessionTranscriptEntry; uiLanguage: UiLanguage }) {
-  const isToolCall = props.item.kind === "tool_call";
-  const label = isToolCall
-    ? props.uiLanguage === "zh-CN"
-      ? "执行命令"
-      : "Tool Call"
-    : props.uiLanguage === "zh-CN"
-      ? "执行结果"
-      : "Tool Output";
+function parseToolInputObject(content: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(content) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Plain text tool arguments are rendered as-is.
+  }
+  return null;
+}
 
-  const formattedContent = useMemo(
-    () => formatToolContent(props.item.content),
-    [props.item.content],
+function formatToolInput(content: string): { code: string; meta: string[] } {
+  const parsed = parseToolInputObject(content);
+  if (!parsed) {
+    return { code: content, meta: [] };
+  }
+
+  const entries = Object.entries(parsed);
+  const commandKeys = ["command", "cmd", "script"];
+  const commandEntry = entries.find(
+    ([key, value]) =>
+      commandKeys.includes(key) && typeof value === "string" && value.trim().length > 0,
   );
 
+  if (commandEntry && typeof commandEntry[1] === "string") {
+    const meta = entries
+      .filter(([key]) => key !== commandEntry[0])
+      .map(([key, value]) => {
+        if (value === null || value === undefined || value === "") {
+          return undefined;
+        }
+        return `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+      })
+      .filter((value): value is string => Boolean(value));
+    return { code: `$ ${commandEntry[1].trim()}`, meta };
+  }
+
+  const scalarOnly = entries.every(
+    ([, value]) => value === null || ["string", "number", "boolean"].includes(typeof value),
+  );
+  if (scalarOnly && entries.length > 0) {
+    return {
+      code: entries
+        .map(
+          ([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
+        )
+        .join("\n"),
+      meta: [],
+    };
+  }
+
+  return { code: formatToolContent(content), meta: [] };
+}
+
+type ThinkingStep =
+  | { type: "reasoning"; item: SessionTranscriptEntry; key: string }
+  | { type: "assistant"; item: SessionTranscriptEntry; key: string }
+  | {
+      type: "tool";
+      call?: SessionTranscriptEntry;
+      output?: SessionTranscriptEntry;
+      key: string;
+    };
+
+function buildThinkingSteps(messages: SessionTranscriptEntry[]): ThinkingStep[] {
+  const steps: ThinkingStep[] = [];
+  const consumedOutputs = new Set<number>();
+
+  for (let index = 0; index < messages.length; index += 1) {
+    const item = messages[index];
+    if (!item) {
+      continue;
+    }
+
+    if (item.kind === "reasoning") {
+      steps.push({ type: "reasoning", item, key: item.id });
+      continue;
+    }
+
+    if (item.kind === "tool_call") {
+      let outputIndex = -1;
+      for (let nextIndex = index + 1; nextIndex < messages.length; nextIndex += 1) {
+        const candidate = messages[nextIndex];
+        if (!candidate || consumedOutputs.has(nextIndex) || candidate.kind !== "tool_output") {
+          continue;
+        }
+        if (item.callId && candidate.callId) {
+          if (candidate.callId === item.callId) {
+            outputIndex = nextIndex;
+            break;
+          }
+          continue;
+        }
+        if (!item.callId || !candidate.callId) {
+          outputIndex = nextIndex;
+          break;
+        }
+      }
+      const output = outputIndex >= 0 ? messages[outputIndex] : undefined;
+      if (outputIndex >= 0) {
+        consumedOutputs.add(outputIndex);
+      }
+      steps.push({ type: "tool", call: item, output, key: `tool-call-${item.id}` });
+      continue;
+    }
+
+    if (item.kind === "tool_output") {
+      if (!consumedOutputs.has(index)) {
+        steps.push({ type: "tool", output: item, key: `tool-output-${item.id}` });
+      }
+      continue;
+    }
+
+    steps.push({ type: "assistant", item, key: item.id });
+  }
+
+  return steps;
+}
+
+function buildThinkingPreview(messages: SessionTranscriptEntry[]): string {
+  const source =
+    messages.find((item) => item.kind === "reasoning") ??
+    messages.find((item) => item.kind === "message" && item.role === "assistant") ??
+    messages.find((item) => item.kind === "tool_call");
+
+  if (!source) {
+    return "";
+  }
+
+  const raw =
+    source.kind === "tool_call" && source.name
+      ? `${source.name} ${source.content}`
+      : source.content;
+  return raw
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#>*_`~]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+}
+
+function ThinkingMarkdown(props: { content: string; uiLanguage: UiLanguage }) {
+  const cleanedContent = useMemo(() => cleanImageMarkers(props.content), [props.content]);
+  const blocks = useMemo(() => parseMarkdownBlocks(cleanedContent), [cleanedContent]);
+  if (!cleanedContent) {
+    return null;
+  }
   return (
-    <div className="tool-message">
-      <div className="tool-message-header">
-        <span className="tool-message-label">{label}</span>
-        {props.item.name && <span className="tool-message-name">{props.item.name}</span>}
+    <div className="message-markdown">
+      <div className="message-markdown-content">
+        {blocks.map((block, index) => renderBlock(block, index, props.uiLanguage))}
       </div>
-      <pre className="tool-message-content">{formattedContent}</pre>
+    </div>
+  );
+}
+
+function ReasoningIcon() {
+  return (
+    <svg aria-hidden="true" focusable="false" viewBox="0 0 20 20">
+      <path d="M10 2.5 11.7 7l4.5 1.7-4.5 1.7L10 15l-1.7-4.6L3.8 8.7 8.3 7 10 2.5Z" />
+    </svg>
+  );
+}
+
+function NoteIcon() {
+  return (
+    <svg aria-hidden="true" focusable="false" viewBox="0 0 20 20">
+      <path d="M4 4.5h12v8H8.5L5 15.5v-3H4z" />
+    </svg>
+  );
+}
+
+function ToolIcon() {
+  return (
+    <svg aria-hidden="true" focusable="false" viewBox="0 0 20 20">
+      <path d="m4 6 3.5 3.5L4 13M9 13h6" />
+    </svg>
+  );
+}
+
+function ToolExecutionStep(props: {
+  step: Extract<ThinkingStep, { type: "tool" }>;
+  uiLanguage: UiLanguage;
+}) {
+  const tt = (key: Parameters<typeof t>[1]) => t(props.uiLanguage, key);
+  const call = props.step.call;
+  const output = props.step.output;
+  const input = useMemo(() => (call ? formatToolInput(call.content) : null), [call]);
+  const outputText = useMemo(() => (output ? formatToolContent(output.content) : ""), [output]);
+  const toolName = call?.name || output?.name || tt("thinkingTool");
+
+  return (
+    <div className="thinking-step thinking-step-tool">
+      <div className="thinking-step-header">
+        <ToolIcon />
+        <span className="thinking-tool-name">{toolName}</span>
+      </div>
+      {call && input ? (
+        <div className="thinking-tool-section">
+          <div className="thinking-tool-section-label">{tt("thinkingToolCall")}</div>
+          {input.meta.length > 0 ? (
+            <div className="thinking-tool-meta">
+              {input.meta.map((line, index) => (
+                <span className="thinking-tool-meta-item" key={`${index}-${line}`}>
+                  {line}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <pre className="thinking-tool-code">{input.code}</pre>
+        </div>
+      ) : null}
+      {output ? (
+        <div className="thinking-tool-section">
+          <div className="thinking-tool-section-label">{tt("thinkingToolOutput")}</div>
+          <pre className="thinking-tool-code is-output">{outputText}</pre>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ThinkingStepCard(props: {
+  step: ThinkingStep;
+  uiLanguage: UiLanguage;
+  onPreviewAttachment: (attachment: SessionTranscriptAttachment) => void;
+}) {
+  const tt = (key: Parameters<typeof t>[1]) => t(props.uiLanguage, key);
+
+  if (props.step.type === "tool") {
+    return <ToolExecutionStep step={props.step} uiLanguage={props.uiLanguage} />;
+  }
+
+  if (props.step.type === "reasoning") {
+    return (
+      <div className="thinking-step thinking-step-reasoning">
+        <div className="thinking-step-header">
+          <ReasoningIcon />
+          <span>{tt("thinkingReasoning")}</span>
+        </div>
+        <div className="thinking-step-body thinking-markdown">
+          <ThinkingMarkdown content={props.step.item.content} uiLanguage={props.uiLanguage} />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="thinking-step thinking-step-assistant">
+      <div className="thinking-step-header">
+        <NoteIcon />
+        <span>{tt("thinkingAssistantNote")}</span>
+      </div>
+      <div className="thinking-step-body thinking-markdown">
+        <ThinkingMarkdown content={props.step.item.content} uiLanguage={props.uiLanguage} />
+      </div>
     </div>
   );
 }
@@ -764,35 +1022,57 @@ function ThinkingChain(props: {
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const messageCount = props.group.messages.length;
-  const previewText = props.group.messages[0]?.content.slice(0, 100) || "";
+  const tt = (key: Parameters<typeof t>[1]) => t(props.uiLanguage, key);
+  const steps = useMemo(() => buildThinkingSteps(props.group.messages), [props.group.messages]);
+  const reasoningCount = props.group.messages.filter((item) => item.kind === "reasoning").length;
+  const toolCount = steps.filter((step) => step.type === "tool").length;
+  const previewText = useMemo(
+    () => buildThinkingPreview(props.group.messages),
+    [props.group.messages],
+  );
+  const metaParts: string[] = [];
+  if (reasoningCount > 0) {
+    metaParts.push(`${tt("thinkingReasoningBadge")} ×${reasoningCount}`);
+  }
+  if (toolCount > 0) {
+    metaParts.push(`${tt("thinkingToolBadge")} ×${toolCount}`);
+  }
 
   return (
     <div className="thinking-chain">
-      <button className="thinking-chain-header" onClick={props.onToggle} type="button">
-        <span className="thinking-chain-icon">{props.expanded ? "▼" : "▶"}</span>
-        <span className="thinking-chain-label">
-          {props.uiLanguage === "zh-CN" ? "思考过程" : "Thinking"} ({messageCount})
-        </span>
-        {!props.expanded && <span className="thinking-chain-preview">{previewText}...</span>}
+      <button
+        aria-expanded={props.expanded}
+        aria-label={props.expanded ? tt("thinkingCollapse") : tt("thinkingExpand")}
+        className="thinking-chain-header"
+        onClick={props.onToggle}
+        type="button"
+      >
+        <svg
+          aria-hidden="true"
+          className={`thinking-chain-chevron${props.expanded ? " is-expanded" : ""}`}
+          focusable="false"
+          viewBox="0 0 20 20"
+        >
+          <path d="m7 5 5 5-5 5" />
+        </svg>
+        <span className="thinking-chain-label">{tt("thinkingTitle")}</span>
+        {metaParts.length > 0 ? (
+          <span className="thinking-chain-meta">{metaParts.join(" · ")}</span>
+        ) : null}
+        {!props.expanded && previewText ? (
+          <span className="thinking-chain-preview">{previewText}</span>
+        ) : null}
       </button>
       {props.expanded && (
         <div className="thinking-chain-content">
-          {props.group.messages.map((item) => {
-            if (item.kind === "tool_call" || item.kind === "tool_output") {
-              return <ToolCallMessage item={item} key={item.id} uiLanguage={props.uiLanguage} />;
-            }
-            return (
-              <article className="message-turn" data-role={item.role} key={item.id}>
-                <MarkdownMessage
-                  attachments={item.attachments}
-                  content={item.content}
-                  onPreviewAttachment={props.onPreviewAttachment}
-                  uiLanguage={props.uiLanguage}
-                />
-              </article>
-            );
-          })}
+          {steps.map((step) => (
+            <ThinkingStepCard
+              key={step.key}
+              onPreviewAttachment={props.onPreviewAttachment}
+              step={step}
+              uiLanguage={props.uiLanguage}
+            />
+          ))}
         </div>
       )}
     </div>
@@ -836,15 +1116,7 @@ export function TranscriptPanel(props: {
           return;
         }
         setPageState(payload);
-        setItems(
-          payload.items.filter(
-            (item) =>
-              (item.kind === "message" ||
-                item.kind === "tool_call" ||
-                item.kind === "tool_output") &&
-              item.role !== "system",
-          ),
-        );
+        setItems(payload.items.filter(isVisibleTranscriptEntry));
       })
       .catch((nextError) => {
         if (!active) {
@@ -884,14 +1156,7 @@ export function TranscriptPanel(props: {
         includeHidden: false,
         role: "all",
       });
-      setItems((previous) => [
-        ...nextPage.items.filter(
-          (item) =>
-            (item.kind === "message" || item.kind === "tool_call" || item.kind === "tool_output") &&
-            item.role !== "system",
-        ),
-        ...previous,
-      ]);
+      setItems((previous) => [...nextPage.items.filter(isVisibleTranscriptEntry), ...previous]);
       setPageState(nextPage);
     } catch (nextError) {
       setError(readableError(nextError, "Failed to load transcript"));
