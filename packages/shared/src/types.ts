@@ -106,6 +106,7 @@ export interface MaterializedSession {
   cwd?: string;
   projectName?: string;
   createdAt?: string;
+  conversationStartedAt?: string;
   updatedAt?: string;
   threadName?: string;
   threadNameUpdatedAt?: string;
@@ -248,6 +249,7 @@ export interface SessionSummary {
   projectName?: string;
   workspaceId: string;
   workspaceLabel: string;
+  createdAt?: string;
   updatedAt?: string;
   officialName?: string;
   dirty: boolean;
@@ -261,7 +263,6 @@ export interface SessionSummary {
 
 export interface SessionDetail extends SessionSummary {
   rolloutPath: string;
-  createdAt?: string;
   firstUserMessage?: string;
   lastUserMessage?: string;
   lastAgentMessage?: string;

@@ -27,6 +27,7 @@ type SessionRow = {
   cwd: string | null;
   project_name: string | null;
   created_at: string | null;
+  conversation_started_at: string | null;
   updated_at: string | null;
   model_provider: string | null;
   model: string | null;
@@ -72,6 +73,7 @@ function toSummary(row: SessionRow): SessionSummary {
     projectName: row.project_name ?? undefined,
     workspaceId,
     workspaceLabel: workspaceLabelForCwd(row.cwd ?? undefined, row.project_name ?? undefined),
+    createdAt: row.conversation_started_at ?? row.created_at ?? undefined,
     updatedAt: row.updated_at ?? undefined,
     officialName: row.latest_official_name ?? row.last_applied_name ?? undefined,
     dirty: toBoolean(row.dirty_since_rename),
@@ -91,6 +93,7 @@ function toMaterializedSession(row: SessionRow): MaterializedSession {
     cwd: row.cwd ?? undefined,
     projectName: row.project_name ?? undefined,
     createdAt: row.created_at ?? undefined,
+    conversationStartedAt: row.conversation_started_at ?? undefined,
     updatedAt: row.updated_at ?? undefined,
     threadName: row.rollout_thread_name ?? undefined,
     threadNameUpdatedAt: row.rollout_thread_name_updated_at ?? undefined,
@@ -124,7 +127,21 @@ export class StateDatabase {
     this.db.close();
   }
 
+  private hasColumn(table: string, column: string): boolean {
+    return (
+      this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<Record<string, unknown>>
+    ).some((row) => row.name === column);
+  }
+
   private migrate(): void {
+    const hadSessionsTable = Boolean(
+      this.db
+        .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'`)
+        .get(),
+    );
+    const hadConversationStartedAt =
+      hadSessionsTable && this.hasColumn("sessions", "conversation_started_at");
+
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS sessions (
         thread_id TEXT PRIMARY KEY,
@@ -133,6 +150,7 @@ export class StateDatabase {
         cwd TEXT,
         project_name TEXT,
         created_at TEXT,
+        conversation_started_at TEXT,
         updated_at TEXT,
         model_provider TEXT,
         model TEXT,
@@ -195,13 +213,16 @@ export class StateDatabase {
     this.ensureColumn("sessions", "rollout_thread_name", "TEXT");
     this.ensureColumn("sessions", "rollout_thread_name_updated_at", "TEXT");
     this.ensureColumn("sessions", "source", "TEXT NOT NULL DEFAULT 'codex'");
+    this.ensureColumn("sessions", "conversation_started_at", "TEXT");
+    if (hadSessionsTable && !hadConversationStartedAt) {
+      // Force a one-time full re-ingest so conversation_started_at is computed
+      // from the first user message for existing sessions.
+      this.db.exec("DELETE FROM ingest_cursors");
+    }
   }
 
   private ensureColumn(table: string, column: string, definition: string): void {
-    const exists = (
-      this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<Record<string, unknown>>
-    ).some((row) => row.name === column);
-    if (!exists) {
+    if (!this.hasColumn(table, column)) {
       this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
   }
@@ -280,18 +301,23 @@ export class StateDatabase {
       this.db
         .prepare(
           `INSERT INTO sessions (
-            thread_id, rollout_path, source, cwd, project_name, created_at, updated_at,
+            thread_id, rollout_path, source, cwd, project_name, created_at,
+            conversation_started_at, updated_at,
             model_provider, model, first_user_message, last_user_message,
             last_agent_message, task_complete_count, token_total,
             rollout_thread_name, rollout_thread_name_updated_at,
             latest_official_name, latest_official_name_updated_at, archived_hint
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(thread_id) DO UPDATE SET
             rollout_path = excluded.rollout_path,
             source = excluded.source,
             cwd = excluded.cwd,
             project_name = excluded.project_name,
             created_at = COALESCE(excluded.created_at, sessions.created_at),
+            conversation_started_at = COALESCE(
+              excluded.conversation_started_at,
+              sessions.conversation_started_at
+            ),
             updated_at = excluded.updated_at,
             model_provider = COALESCE(excluded.model_provider, sessions.model_provider),
             model = COALESCE(excluded.model, sessions.model),
@@ -319,6 +345,7 @@ export class StateDatabase {
           session.cwd ?? null,
           session.projectName ?? null,
           session.createdAt ?? null,
+          session.conversationStartedAt ?? null,
           session.updatedAt ?? null,
           session.modelProvider ?? null,
           session.model ?? null,
@@ -600,7 +627,6 @@ export class StateDatabase {
     return {
       ...toSummary(row),
       rolloutPath: row.rollout_path,
-      createdAt: row.created_at ?? undefined,
       firstUserMessage: row.first_user_message ?? undefined,
       lastUserMessage: row.last_user_message ?? undefined,
       lastAgentMessage: row.last_agent_message ?? undefined,

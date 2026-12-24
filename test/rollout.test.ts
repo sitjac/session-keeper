@@ -36,6 +36,8 @@ describe("rollout ingest", () => {
       });
 
       expect(initial.session?.tokenTotal).toBe(1234);
+      expect(initial.session?.createdAt).toBe("2026-04-04T12:00:00.000Z");
+      expect(initial.session?.conversationStartedAt).toBe("2026-04-04T12:00:01.000Z");
 
       const staleSession = {
         ...initial.session!,
@@ -65,6 +67,55 @@ describe("rollout ingest", () => {
       await manager.scan();
       const detail = await manager.getSessionDetail("thread-token-event");
       expect(detail?.tokenTotal).toBe(1234);
+      expect(detail?.createdAt).toBe("2026-04-04T12:00:01.000Z");
+    } finally {
+      await manager.close();
+    }
+  });
+
+  test("keeps creation time stable when later rename events update the session", async () => {
+    const temp = await createTempWorkspace();
+    let manager = await createManagerForTest({
+      codexHome: temp.codexHome,
+      stateDir: temp.stateDir,
+    });
+
+    try {
+      const rolloutPath = await writeRolloutFixture({
+        codexHome: temp.codexHome,
+        threadId: "thread-creation-stable",
+        userMessage: "创建时间不应该被重命名影响",
+        lastAgentMessage: "明白",
+      });
+      await manager.scan();
+
+      const initial = await manager.getSessionDetail("thread-creation-stable");
+      expect(initial?.createdAt).toBe("2026-04-04T12:00:01.000Z");
+      expect(initial?.updatedAt).toBe("2026-04-04T12:10:00.000Z");
+
+      await fs.appendFile(
+        rolloutPath,
+        `${JSON.stringify({
+          timestamp: "2026-04-05T08:30:00.000Z",
+          type: "event_msg",
+          payload: {
+            type: "thread_name_updated",
+            thread_id: "thread-creation-stable",
+            thread_name: "Later rename",
+          },
+        })}\n`,
+        "utf8",
+      );
+      await manager.close();
+      manager = await createManagerForTest({
+        codexHome: temp.codexHome,
+        stateDir: temp.stateDir,
+      });
+      await manager.scan();
+
+      const updated = await manager.getSessionDetail("thread-creation-stable");
+      expect(updated?.createdAt).toBe("2026-04-04T12:00:01.000Z");
+      expect(updated?.updatedAt).toBe("2026-04-05T08:30:00.000Z");
     } finally {
       await manager.close();
     }

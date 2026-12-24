@@ -86,6 +86,8 @@ describe("ingestClaudeFile", () => {
     expect(result.session?.projectName).toBe("proj");
     expect(result.session?.threadName).toBe("看看项目");
     expect(result.session?.model).toBe("claude-model");
+    expect(result.session?.createdAt).toBe("2026-10-22T09:05:12.630Z");
+    expect(result.session?.conversationStartedAt).toBe("2026-10-22T09:05:12.630Z");
     expect(result.session?.firstUserMessage).toBe("你好，帮我看看");
     expect(result.session?.lastAgentMessage).toBe("好的，我来看看");
   });

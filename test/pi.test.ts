@@ -126,6 +126,8 @@ describe("ingestPiFile", () => {
     expect(result.session).toBeDefined();
     expect(result.session?.threadId).toBe("pi-sess-1");
     expect(result.session?.source).toBe("pi");
+    expect(result.session?.createdAt).toBe("2026-12-17T09:49:21.108Z");
+    expect(result.session?.conversationStartedAt).toBe("2026-12-17T09:49:37.865Z");
     expect(result.session?.cwd).toBe("/tmp/proj");
     expect(result.session?.projectName).toBe("proj");
     expect(result.session?.threadName).toBe("看看项目");

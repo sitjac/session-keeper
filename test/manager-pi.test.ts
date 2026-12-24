@@ -41,6 +41,7 @@ describe("pi session management", () => {
     expect(piSession?.officialName).toBe("看看项目");
     expect(piSession?.workspaceLabel).toBe("demo");
     expect(piSession?.model).toBe("pi-model");
+    expect(piSession?.createdAt).toBe("2026-12-17T09:49:37.865Z");
 
     const detail = await manager.getSessionDetail("pi-sess-1", {
       includeTranscript: true,
@@ -53,6 +54,7 @@ describe("pi session management", () => {
 
     const renamed = await manager.getSessionDetail("pi-sess-1");
     expect(renamed?.officialName).toBe("重命名后的会话");
+    expect(renamed?.createdAt).toBe("2026-12-17T09:49:37.865Z");
 
     const raw = await fs.readFile(piFile, "utf8");
     expect(raw).toContain('"name":"重命名后的会话"');

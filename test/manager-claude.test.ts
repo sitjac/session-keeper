@@ -38,6 +38,7 @@ describe("claude session management", () => {
     expect(claudeSession?.source).toBe("claude");
     expect(claudeSession?.officialName).toBe("看看项目");
     expect(claudeSession?.workspaceLabel).toBe("demo");
+    expect(claudeSession?.createdAt).toBe("2026-10-22T09:05:12.630Z");
 
     const detail = await manager.getSessionDetail("claude-sess-1", {
       includeTranscript: true,
@@ -50,6 +51,7 @@ describe("claude session management", () => {
 
     const renamed = await manager.getSessionDetail("claude-sess-1");
     expect(renamed?.officialName).toBe("重命名后的会话");
+    expect(renamed?.createdAt).toBe("2026-10-22T09:05:12.630Z");
 
     const claudeFile = path.join(
       claudeHome,

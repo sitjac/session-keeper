@@ -73,6 +73,9 @@ function mergeEntryIntoSession(session: MaterializedSession, entry: PiEntry): vo
   const timestamp = entryTimestamp(entry);
   if (timestamp) {
     session.updatedAt = timestamp;
+    if (!session.createdAt) {
+      session.createdAt = timestamp;
+    }
   }
 
   switch (entry.type) {
@@ -138,6 +141,9 @@ function mergeEntryIntoSession(session: MaterializedSession, entry: PiEntry): vo
       if (message.role === "user") {
         const text = contentToText(message.content);
         if (text) {
+          if (!session.conversationStartedAt && timestamp) {
+            session.conversationStartedAt = timestamp;
+          }
           if (!session.createdAt && timestamp) {
             session.createdAt = timestamp;
           }
@@ -174,6 +180,7 @@ export async function ingestPiFile(params: {
   const previousCursor = params.previousCursor;
   const startOffset =
     previousCursor && previousCursor.lastOffset <= stat.size ? previousCursor.lastOffset : 0;
+  const shouldReprocessWholeFile = params.previousSession !== undefined && startOffset === 0;
 
   const handle = await fs.open(params.path, "r");
   const buffer = Buffer.alloc(Math.max(0, stat.size - startOffset));
@@ -206,6 +213,23 @@ export async function ingestPiFile(params: {
         taskCompleteCount: 0,
         tokenTotal: 0,
       };
+
+  if (shouldReprocessWholeFile) {
+    session.createdAt = undefined;
+    session.conversationStartedAt = undefined;
+    session.updatedAt = undefined;
+    session.threadName = undefined;
+    session.threadNameUpdatedAt = undefined;
+    session.model = undefined;
+    session.modelProvider = undefined;
+    session.cwd = undefined;
+    session.projectName = undefined;
+    session.firstUserMessage = undefined;
+    session.lastUserMessage = undefined;
+    session.lastAgentMessage = undefined;
+    session.taskCompleteCount = 0;
+    session.tokenTotal = 0;
+  }
 
   for (const line of processable.split(/\r?\n/)) {
     if (line.trim().length === 0) {

@@ -330,6 +330,9 @@ function mergeEventIntoSession(
       } else if (eventType === "user_message") {
         const message = excerpt(stripControl(payload.message as string | undefined), 200);
         if (message) {
+          if (!session.conversationStartedAt && timestamp) {
+            session.conversationStartedAt = timestamp;
+          }
           if (!session.firstUserMessage) {
             session.firstUserMessage = message;
           }
@@ -363,12 +366,16 @@ function mergeEventIntoSession(
         if (text && text !== session.lastAgentMessage) {
           session.lastAgentMessage = text;
         }
-      } else if (role === "user" && !session.firstUserMessage) {
+      } else if (role === "user") {
         const text = excerpt(
           stripControl(extractContentText(payload.content, ["input_text"])),
           200,
         );
-        if (text && !shouldIgnoreFallbackUserMessage(text)) {
+        const isBootstrap = Boolean(text && shouldIgnoreFallbackUserMessage(text));
+        if (!isBootstrap && !session.conversationStartedAt && timestamp) {
+          session.conversationStartedAt = timestamp;
+        }
+        if (text && !isBootstrap && !session.firstUserMessage) {
           session.firstUserMessage = text;
           session.lastUserMessage = text;
           lastUserChanged = true;
@@ -409,9 +416,8 @@ export async function ingestRolloutFile(params: {
   const incrementalOffset =
     previousCursor && previousCursor.lastOffset <= stat.size ? previousCursor.lastOffset : 0;
   const shouldReprocessWholeFile =
-    incrementalOffset > 0 &&
     params.previousSession !== undefined &&
-    params.previousSession.tokenTotal <= 0;
+    (incrementalOffset === 0 || params.previousSession.tokenTotal <= 0);
   const startOffset = shouldReprocessWholeFile ? 0 : incrementalOffset;
   const growthBytes = stat.size - startOffset;
 
@@ -457,6 +463,7 @@ export async function ingestRolloutFile(params: {
     session.lastUserMessage = undefined;
     session.lastAgentMessage = undefined;
     session.createdAt = undefined;
+    session.conversationStartedAt = undefined;
     session.updatedAt = undefined;
     session.threadName = undefined;
     session.threadNameUpdatedAt = undefined;

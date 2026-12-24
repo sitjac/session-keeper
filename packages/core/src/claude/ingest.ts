@@ -44,6 +44,9 @@ function contentToText(content: unknown): string | undefined {
 function mergeEventIntoSession(session: MaterializedSession, event: ClaudeEvent): void {
   if (event.timestamp) {
     session.updatedAt = event.timestamp;
+    if (!session.createdAt) {
+      session.createdAt = event.timestamp;
+    }
   }
 
   if (event.cwd) {
@@ -76,6 +79,9 @@ function mergeEventIntoSession(session: MaterializedSession, event: ClaudeEvent)
       if (text) {
         if (!session.createdAt) {
           session.createdAt = event.timestamp;
+        }
+        if (!session.conversationStartedAt && event.timestamp) {
+          session.conversationStartedAt = event.timestamp;
         }
         if (!session.firstUserMessage) {
           session.firstUserMessage = excerpt(text, 200);
@@ -112,6 +118,7 @@ export async function ingestClaudeFile(params: {
   const previousCursor = params.previousCursor;
   const startOffset =
     previousCursor && previousCursor.lastOffset <= stat.size ? previousCursor.lastOffset : 0;
+  const shouldReprocessWholeFile = params.previousSession !== undefined && startOffset === 0;
 
   const handle = await fs.open(params.path, "r");
   const buffer = Buffer.alloc(Math.max(0, stat.size - startOffset));
@@ -143,6 +150,23 @@ export async function ingestClaudeFile(params: {
         taskCompleteCount: 0,
         tokenTotal: 0,
       };
+
+  if (shouldReprocessWholeFile) {
+    session.createdAt = undefined;
+    session.conversationStartedAt = undefined;
+    session.updatedAt = undefined;
+    session.threadName = undefined;
+    session.threadNameUpdatedAt = undefined;
+    session.model = undefined;
+    session.modelProvider = undefined;
+    session.cwd = undefined;
+    session.projectName = undefined;
+    session.firstUserMessage = undefined;
+    session.lastUserMessage = undefined;
+    session.lastAgentMessage = undefined;
+    session.taskCompleteCount = 0;
+    session.tokenTotal = 0;
+  }
 
   for (const line of processable.split(/\r?\n/)) {
     if (line.trim().length === 0) {
