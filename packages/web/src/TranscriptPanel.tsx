@@ -562,24 +562,26 @@ function MarkdownMessage(props: {
   }
 
   return (
-    <div className="turn-body message-markdown">
-      {cleanedContent && (
-        <div className="message-markdown-content">
-          {blocks.map((block, index) => renderBlock(block, index, props.uiLanguage))}
-        </div>
-      )}
-      {props.attachments?.length ? (
-        <div className="message-attachments">
-          {props.attachments.map((attachment, index) => (
-            <AttachmentPreview
-              attachment={attachment}
-              key={`${attachment.name ?? attachment.path ?? "attachment"}-${index}`}
-              onPreview={props.onPreviewAttachment}
-              uiLanguage={props.uiLanguage}
-            />
-          ))}
-        </div>
-      ) : null}
+    <div className="message-markdown">
+      <div className="turn-body">
+        {cleanedContent && (
+          <div className="message-markdown-content">
+            {blocks.map((block, index) => renderBlock(block, index, props.uiLanguage))}
+          </div>
+        )}
+        {props.attachments?.length ? (
+          <div className="message-attachments">
+            {props.attachments.map((attachment, index) => (
+              <AttachmentPreview
+                attachment={attachment}
+                key={`${attachment.name ?? attachment.path ?? "attachment"}-${index}`}
+                onPreview={props.onPreviewAttachment}
+                uiLanguage={props.uiLanguage}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
       {cleanedContent && (
         <div className="turn-footer">
           <MessageCopyButton markdownContent={cleanedContent} uiLanguage={props.uiLanguage} />

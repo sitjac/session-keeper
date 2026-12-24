@@ -743,24 +743,25 @@ pre {
 }
 
 .message-turn[data-role="user"] .turn-body {
-  max-width: min(78%, 640px);
-  border-color: color-mix(in srgb, var(--accent) 16%, var(--border));
-  border-radius: 18px 18px 6px 18px;
-  padding: 10px 14px;
-  background: var(--accent-soft);
+  width: 100%;
+  max-width: 100%;
+  border-color: transparent;
+  border-radius: 18px;
+  padding: 10px 38px 10px 14px;
+  background: var(--panel-muted);
 }
 
 .turn-copy-button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   border: 0;
-  border-radius: 6px;
-  padding: 3px 5px;
+  border-radius: 8px;
+  padding: 0;
   color: var(--muted);
   background: transparent;
-  font-size: 11px;
-  line-height: 1.5;
   transition:
     color 0.15s ease,
     background 0.15s ease;
@@ -777,8 +778,8 @@ pre {
 }
 
 .turn-copy-button svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   flex: 0 0 auto;
 }
 
@@ -794,18 +795,19 @@ pre {
   fill: currentColor;
 }
 
-.turn-copy-format {
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0;
-}
-
 .message-markdown {
   display: flex;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
   flex-direction: column;
   white-space: normal;
+}
+
+.message-turn[data-role="user"] .message-markdown {
+  position: relative;
+  width: fit-content;
+  max-width: min(78%, 640px);
 }
 
 .message-markdown-content {
@@ -824,12 +826,36 @@ pre {
 .turn-footer {
   display: flex;
   align-items: center;
+  align-self: stretch;
   justify-content: flex-start;
-  margin-top: 8px;
+  margin-top: 4px;
+}
+
+.message-markdown .turn-footer {
+  transition: opacity 0.15s ease;
 }
 
 .message-turn[data-role="user"] .turn-footer {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
   justify-content: flex-end;
+  margin-top: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.message-turn[data-role="user"] .message-markdown:hover .turn-footer,
+.message-turn[data-role="user"] .message-markdown:focus-within .turn-footer {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .message-turn[data-role="user"] .turn-footer {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .message-markdown p {
