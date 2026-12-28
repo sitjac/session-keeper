@@ -973,10 +973,75 @@ function parseToolInputObject(content: string): Record<string, unknown> | null {
   return null;
 }
 
-function formatToolInput(content: string): { code: string; meta: string[] } {
+interface FormattedToolInput {
+  code: string;
+  meta: string[];
+  language?: string;
+  prompt?: string;
+}
+
+function toolLanguageForName(name?: string): string | undefined {
+  const normalized = name?.trim().toLowerCase() ?? "";
+  if (!normalized) {
+    return undefined;
+  }
+  if (["bash", "shell", "sh", "zsh", "exec", "command"].includes(normalized)) {
+    return "bash";
+  }
+  if (normalized.includes("python")) {
+    return "python";
+  }
+  if (normalized.includes("javascript") || normalized === "node") {
+    return "javascript";
+  }
+  return undefined;
+}
+
+function looksLikeDiff(content: string): boolean {
+  const lines = content.split(/\r?\n/).filter((line) => line.trim().length > 0);
+  if (lines.length === 0) {
+    return false;
+  }
+  if (
+    lines.some(
+      (line) =>
+        line.startsWith("diff --git ") ||
+        line.startsWith("@@ ") ||
+        line.startsWith("+++ ") ||
+        line.startsWith("--- "),
+    )
+  ) {
+    return true;
+  }
+  const changeLines = lines.filter(
+    (line) => /^[+-](?![+-])/.test(line) && !/^[-+][rwx-]{9}/.test(line),
+  );
+  return changeLines.length >= 2 && changeLines.length / lines.length >= 0.5;
+}
+
+function detectToolOutputLanguage(content: string): string | undefined {
+  const trimmed = content.trim();
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    try {
+      JSON.parse(trimmed);
+      return "json";
+    } catch {
+      // Not valid JSON.
+    }
+  }
+  if (looksLikeDiff(trimmed)) {
+    return "diff";
+  }
+  return undefined;
+}
+
+function formatToolInput(content: string, toolName?: string): FormattedToolInput {
   const parsed = parseToolInputObject(content);
   if (!parsed) {
-    return { code: content, meta: [] };
+    return { code: content, meta: [], language: toolLanguageForName(toolName) };
   }
 
   const entries = Object.entries(parsed);
@@ -996,7 +1061,7 @@ function formatToolInput(content: string): { code: string; meta: string[] } {
         return `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
       })
       .filter((value): value is string => Boolean(value));
-    return { code: `$ ${commandEntry[1].trim()}`, meta };
+    return { code: commandEntry[1].trim(), meta, language: "bash", prompt: "$" };
   }
 
   const scalarOnly = entries.every(
@@ -1013,7 +1078,7 @@ function formatToolInput(content: string): { code: string; meta: string[] } {
     };
   }
 
-  return { code: formatToolContent(content), meta: [] };
+  return { code: formatToolContent(content), meta: [], language: "json" };
 }
 
 type ThinkingStep =
@@ -1142,6 +1207,63 @@ function ToolIcon() {
   );
 }
 
+function ToolCodeBlock(props: {
+  code: string;
+  language?: string;
+  prompt?: string;
+  uiLanguage: UiLanguage;
+  variant: "input" | "output";
+}) {
+  const highlighted = useMemo(
+    () => highlightCode(props.code, props.language),
+    [props.code, props.language],
+  );
+  const language = highlighted.language ?? props.language;
+
+  return (
+    <div className={`thinking-tool-code-shell is-${props.variant}`}>
+      <pre className={`thinking-tool-code is-${props.variant}`}>
+        <code className="hljs" data-language={language}>
+          {props.prompt ? <span className="thinking-tool-prompt">{props.prompt} </span> : null}
+          {language === "diff"
+            ? props.code.split(/\r?\n/).map((line, index) => {
+                const kind = line.startsWith("@@")
+                  ? "hunk"
+                  : line.startsWith("+++") || line.startsWith("---")
+                    ? "file"
+                    : line.startsWith("+")
+                      ? "addition"
+                      : line.startsWith("-")
+                        ? "deletion"
+                        : "context";
+                return (
+                  <span className={`thinking-tool-diff-line is-${kind}`} key={`${index}-${kind}`}>
+                    {line || "\u00a0"}
+                  </span>
+                );
+              })
+            : highlighted.tokens.map((token, index) =>
+                token.className ? (
+                  <span className={token.className} key={`${index}-${token.className}`}>
+                    {token.text}
+                  </span>
+                ) : (
+                  token.text
+                ),
+              )}
+        </code>
+      </pre>
+      <div className="thinking-tool-code-copy">
+        <BlockCopyButton
+          idleLabel={t(props.uiLanguage, "copyCodeBlock")}
+          text={props.code}
+          uiLanguage={props.uiLanguage}
+        />
+      </div>
+    </div>
+  );
+}
+
 function ToolExecutionStep(props: {
   step: Extract<ThinkingStep, { type: "tool" }>;
   uiLanguage: UiLanguage;
@@ -1149,8 +1271,12 @@ function ToolExecutionStep(props: {
   const tt = (key: Parameters<typeof t>[1]) => t(props.uiLanguage, key);
   const call = props.step.call;
   const output = props.step.output;
-  const input = useMemo(() => (call ? formatToolInput(call.content) : null), [call]);
+  const input = useMemo(() => (call ? formatToolInput(call.content, call.name) : null), [call]);
   const outputText = useMemo(() => (output ? formatToolContent(output.content) : ""), [output]);
+  const outputLanguage = useMemo(
+    () => (outputText ? detectToolOutputLanguage(outputText) : undefined),
+    [outputText],
+  );
   const toolName = call?.name || output?.name || tt("thinkingTool");
 
   return (
@@ -1171,13 +1297,24 @@ function ToolExecutionStep(props: {
               ))}
             </div>
           ) : null}
-          <pre className="thinking-tool-code">{input.code}</pre>
+          <ToolCodeBlock
+            code={input.code}
+            language={input.language}
+            prompt={input.prompt}
+            uiLanguage={props.uiLanguage}
+            variant="input"
+          />
         </div>
       ) : null}
       {output ? (
         <div className="thinking-tool-section">
           <div className="thinking-tool-section-label">{tt("thinkingToolOutput")}</div>
-          <pre className="thinking-tool-code is-output">{outputText}</pre>
+          <ToolCodeBlock
+            code={outputText}
+            language={outputLanguage}
+            uiLanguage={props.uiLanguage}
+            variant="output"
+          />
         </div>
       ) : null}
     </div>

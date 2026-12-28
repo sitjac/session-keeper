@@ -29,6 +29,10 @@
   --syntax-builtin: #b45309;
   --syntax-meta: #6b7280;
   --syntax-tag: #b42318;
+  --diff-addition-text: #15803d;
+  --diff-addition-bg: #e9f8ee;
+  --diff-deletion-text: #b42318;
+  --diff-deletion-bg: #fdecea;
 }
 
 :root[data-theme="dark"] {
@@ -58,6 +62,10 @@
   --syntax-builtin: #ffcb6b;
   --syntax-meta: #8b97a8;
   --syntax-tag: #f07178;
+  --diff-addition-text: #a5d6a7;
+  --diff-addition-bg: rgba(63, 185, 80, 0.16);
+  --diff-deletion-text: #f07178;
+  --diff-deletion-bg: rgba(248, 81, 73, 0.16);
 }
 
 * {
@@ -1168,70 +1176,70 @@ pre {
   white-space: pre;
 }
 
-.message-markdown .hljs-comment,
-.message-markdown .hljs-quote {
+:is(.message-markdown, .thinking-tool-code) .hljs-comment,
+:is(.message-markdown, .thinking-tool-code) .hljs-quote {
   color: var(--syntax-comment);
   font-style: italic;
 }
 
-.message-markdown .hljs-keyword,
-.message-markdown .hljs-selector-tag,
-.message-markdown .hljs-literal,
-.message-markdown .hljs-section,
-.message-markdown .hljs-doctag,
-.message-markdown .hljs-type,
-.message-markdown .hljs-name {
+:is(.message-markdown, .thinking-tool-code) .hljs-keyword,
+:is(.message-markdown, .thinking-tool-code) .hljs-selector-tag,
+:is(.message-markdown, .thinking-tool-code) .hljs-literal,
+:is(.message-markdown, .thinking-tool-code) .hljs-section,
+:is(.message-markdown, .thinking-tool-code) .hljs-doctag,
+:is(.message-markdown, .thinking-tool-code) .hljs-type,
+:is(.message-markdown, .thinking-tool-code) .hljs-name {
   color: var(--syntax-keyword);
 }
 
-.message-markdown .hljs-string,
-.message-markdown .hljs-regexp,
-.message-markdown .hljs-addition,
-.message-markdown .hljs-attribute {
+:is(.message-markdown, .thinking-tool-code) .hljs-string,
+:is(.message-markdown, .thinking-tool-code) .hljs-regexp,
+:is(.message-markdown, .thinking-tool-code) .hljs-addition,
+:is(.message-markdown, .thinking-tool-code) .hljs-attribute {
   color: var(--syntax-string);
 }
 
-.message-markdown .hljs-number,
-.message-markdown .hljs-symbol,
-.message-markdown .hljs-bullet,
-.message-markdown .hljs-link {
+:is(.message-markdown, .thinking-tool-code) .hljs-number,
+:is(.message-markdown, .thinking-tool-code) .hljs-symbol,
+:is(.message-markdown, .thinking-tool-code) .hljs-bullet,
+:is(.message-markdown, .thinking-tool-code) .hljs-link {
   color: var(--syntax-number);
 }
 
-.message-markdown .hljs-title,
-.message-markdown .hljs-property {
+:is(.message-markdown, .thinking-tool-code) .hljs-title,
+:is(.message-markdown, .thinking-tool-code) .hljs-property {
   color: var(--syntax-title);
 }
 
-.message-markdown .hljs-attr,
-.message-markdown .hljs-variable,
-.message-markdown .hljs-template-variable,
-.message-markdown .hljs-selector-class,
-.message-markdown .hljs-selector-attr,
-.message-markdown .hljs-selector-pseudo {
+:is(.message-markdown, .thinking-tool-code) .hljs-attr,
+:is(.message-markdown, .thinking-tool-code) .hljs-variable,
+:is(.message-markdown, .thinking-tool-code) .hljs-template-variable,
+:is(.message-markdown, .thinking-tool-code) .hljs-selector-class,
+:is(.message-markdown, .thinking-tool-code) .hljs-selector-attr,
+:is(.message-markdown, .thinking-tool-code) .hljs-selector-pseudo {
   color: var(--syntax-attr);
 }
 
-.message-markdown .hljs-built_in,
-.message-markdown .hljs-builtin-name {
+:is(.message-markdown, .thinking-tool-code) .hljs-built_in,
+:is(.message-markdown, .thinking-tool-code) .hljs-builtin-name {
   color: var(--syntax-builtin);
 }
 
-.message-markdown .hljs-meta,
-.message-markdown .hljs-meta .hljs-keyword {
+:is(.message-markdown, .thinking-tool-code) .hljs-meta,
+:is(.message-markdown, .thinking-tool-code) .hljs-meta .hljs-keyword {
   color: var(--syntax-meta);
 }
 
-.message-markdown .hljs-tag,
-.message-markdown .hljs-deletion {
+:is(.message-markdown, .thinking-tool-code) .hljs-tag,
+:is(.message-markdown, .thinking-tool-code) .hljs-deletion {
   color: var(--syntax-tag);
 }
 
-.message-markdown .hljs-emphasis {
+:is(.message-markdown, .thinking-tool-code) .hljs-emphasis {
   font-style: italic;
 }
 
-.message-markdown .hljs-strong {
+:is(.message-markdown, .thinking-tool-code) .hljs-strong {
   font-weight: 650;
 }
 
@@ -1519,21 +1527,98 @@ body.is-resizing-table-column {
   overflow-wrap: anywhere;
 }
 
+.thinking-tool-code-shell {
+  position: relative;
+  min-width: 0;
+}
+
 .thinking-tool-code {
   max-height: 280px;
   margin: 0;
   overflow: auto;
-  padding: 8px 12px 10px;
+  padding: 8px 42px 10px 12px;
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-word;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.thinking-tool-code code {
+  display: block;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  white-space: pre;
 }
 
 .thinking-tool-code.is-output {
   color: color-mix(in srgb, var(--text) 86%, transparent);
+}
+
+.thinking-tool-prompt {
+  color: var(--muted);
+  user-select: none;
+}
+
+.thinking-tool-diff-line {
+  display: block;
+  width: max-content;
+  min-width: calc(100% + 54px);
+  min-height: 1.55em;
+  margin: 0 -42px 0 -12px;
+  padding: 0 42px 0 12px;
+  box-sizing: border-box;
+  white-space: pre;
+}
+
+.thinking-tool-diff-line.is-addition {
+  color: var(--diff-addition-text);
+  background: var(--diff-addition-bg);
+}
+
+.thinking-tool-diff-line.is-deletion {
+  color: var(--diff-deletion-text);
+  background: var(--diff-deletion-bg);
+}
+
+.thinking-tool-diff-line.is-hunk {
+  color: var(--syntax-attr);
+}
+
+.thinking-tool-diff-line.is-file {
+  color: var(--syntax-meta);
+  font-weight: 650;
+}
+
+.thinking-tool-code-copy {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.thinking-tool-code-shell:hover .thinking-tool-code-copy,
+.thinking-tool-code-shell:focus-within .thinking-tool-code-copy {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .thinking-tool-code-copy {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.thinking-tool-code-copy .markdown-block-copy-button {
+  margin-left: 0;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
 /* Lightbox */
