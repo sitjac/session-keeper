@@ -757,13 +757,25 @@ pre {
   }
 }
 
-.message-turn.prompt-jump-flash .turn-body {
+mark.search-highlight {
+  padding: 1px 2px;
+  border-radius: 2px;
+  background: #ffe066;
+  color: #1f1f1f;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #f59e0b 55%, transparent);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.message-turn.prompt-jump-flash .turn-body,
+.thinking-step.entry-jump-flash {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   animation: prompt-jump-flash 1.2s ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .message-turn.prompt-jump-flash .turn-body {
+  .message-turn.prompt-jump-flash .turn-body,
+  .thinking-step.entry-jump-flash {
     animation: none;
   }
 }

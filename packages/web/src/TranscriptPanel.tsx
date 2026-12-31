@@ -8,6 +8,7 @@ import {
   buildUserPromptItems,
   resolveActivePromptId,
 } from "./features/transcript/prompt-minimap-utils.js";
+import { splitSearchHighlights } from "./features/transcript/search-highlight.js";
 import { UserPromptMinimap } from "./features/transcript/UserPromptMinimap.js";
 import {
   PROMPT_MINIMAP_MAX_WIDTH,
@@ -39,10 +40,10 @@ function isVisibleTranscriptEntry(item: SessionTranscriptEntry): boolean {
   );
 }
 
-function findPromptElement(container: HTMLElement, promptId: string): HTMLElement | null {
-  const nodes = container.querySelectorAll<HTMLElement>("[data-prompt-id]");
+function findEntryElement(container: HTMLElement, entryId: string): HTMLElement | null {
+  const nodes = container.querySelectorAll<HTMLElement>("[data-entry-id]");
   for (const node of nodes) {
-    if (node.dataset.promptId === promptId) {
+    if (node.dataset.entryId === entryId) {
       return node;
     }
   }
@@ -250,18 +251,43 @@ function safeHref(rawHref: string): string | undefined {
   return undefined;
 }
 
-function appendPlainText(nodes: ReactNode[], text: string, keyPrefix: string): void {
+function renderHighlightedText(
+  text: string,
+  keyPrefix: string,
+  highlightQuery?: string,
+): ReactNode[] {
+  if (!highlightQuery) {
+    return [text];
+  }
+
+  return splitSearchHighlights(text, highlightQuery).map((segment, index) =>
+    segment.highlighted ? (
+      <mark className="search-highlight" key={`${keyPrefix}-mark-${index}`}>
+        {segment.text}
+      </mark>
+    ) : (
+      segment.text
+    ),
+  );
+}
+
+function appendPlainText(
+  nodes: ReactNode[],
+  text: string,
+  keyPrefix: string,
+  highlightQuery?: string,
+): void {
   text.split("\n").forEach((part, index) => {
     if (index > 0) {
       nodes.push(<br key={`${keyPrefix}-br-${index}`} />);
     }
     if (part) {
-      nodes.push(part);
+      nodes.push(...renderHighlightedText(part, `${keyPrefix}-line-${index}`, highlightQuery));
     }
   });
 }
 
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
+function renderInline(text: string, keyPrefix: string, highlightQuery?: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   const tokenPattern = /(`[^`\n]+`|\*\*[^*\n]+?\*\*|\*[^*\n]+?\*|\[[^\]\n]+\]\([^) \n]+\))/g;
   let cursor = 0;
@@ -269,28 +295,41 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
 
   while (match !== null) {
     if (match.index > cursor) {
-      appendPlainText(nodes, text.slice(cursor, match.index), `${keyPrefix}-text-${cursor}`);
+      appendPlainText(
+        nodes,
+        text.slice(cursor, match.index),
+        `${keyPrefix}-text-${cursor}`,
+        highlightQuery,
+      );
     }
 
     const token = match[0] ?? "";
     const nodeKey = `${keyPrefix}-token-${match.index}`;
 
     if (token.startsWith("`")) {
-      nodes.push(<code key={nodeKey}>{token.slice(1, -1)}</code>);
+      nodes.push(
+        <code key={nodeKey}>
+          {renderHighlightedText(token.slice(1, -1), `${nodeKey}-code`, highlightQuery)}
+        </code>,
+      );
     } else if (token.startsWith("**")) {
-      nodes.push(<strong key={nodeKey}>{renderInline(token.slice(2, -2), nodeKey)}</strong>);
+      nodes.push(
+        <strong key={nodeKey}>{renderInline(token.slice(2, -2), nodeKey, highlightQuery)}</strong>,
+      );
     } else if (token.startsWith("*")) {
-      nodes.push(<em key={nodeKey}>{renderInline(token.slice(1, -1), nodeKey)}</em>);
+      nodes.push(
+        <em key={nodeKey}>{renderInline(token.slice(1, -1), nodeKey, highlightQuery)}</em>,
+      );
     } else {
       const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       const href = link?.[2] ? safeHref(link[2]) : undefined;
       nodes.push(
         href ? (
           <a href={href} key={nodeKey} rel="noreferrer" target="_blank">
-            {renderInline(link?.[1] ?? href, nodeKey)}
+            {renderInline(link?.[1] ?? href, nodeKey, highlightQuery)}
           </a>
         ) : (
-          token
+          renderHighlightedText(token, nodeKey, highlightQuery)
         ),
       );
     }
@@ -300,13 +339,18 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
   }
 
   if (cursor < text.length) {
-    appendPlainText(nodes, text.slice(cursor), `${keyPrefix}-text-${cursor}`);
+    appendPlainText(nodes, text.slice(cursor), `${keyPrefix}-text-${cursor}`, highlightQuery);
   }
 
   return nodes;
 }
 
-function renderBlock(block: MarkdownBlock, index: number, uiLanguage: UiLanguage): ReactNode {
+function renderBlock(
+  block: MarkdownBlock,
+  index: number,
+  uiLanguage: UiLanguage,
+  highlightQuery?: string,
+): ReactNode {
   switch (block.type) {
     case "blockquote":
       return (
@@ -316,31 +360,50 @@ function renderBlock(block: MarkdownBlock, index: number, uiLanguage: UiLanguage
           text={formatBlockquoteCopyText(block)}
           uiLanguage={uiLanguage}
         >
-          <blockquote>{renderInline(block.lines.join("\n"), `quote-${index}`)}</blockquote>
+          <blockquote>
+            {renderInline(block.lines.join("\n"), `quote-${index}`, highlightQuery)}
+          </blockquote>
         </CopyableMarkdownBlock>
       );
     case "code":
-      return <MarkdownCodeBlock block={block} key={index} uiLanguage={uiLanguage} />;
+      return (
+        <MarkdownCodeBlock
+          block={block}
+          highlightQuery={highlightQuery}
+          key={index}
+          uiLanguage={uiLanguage}
+        />
+      );
     case "heading":
       if (block.level === 1) {
-        return <h3 key={index}>{renderInline(block.content, `heading-${index}`)}</h3>;
+        return (
+          <h3 key={index}>{renderInline(block.content, `heading-${index}`, highlightQuery)}</h3>
+        );
       }
       if (block.level === 2) {
-        return <h4 key={index}>{renderInline(block.content, `heading-${index}`)}</h4>;
+        return (
+          <h4 key={index}>{renderInline(block.content, `heading-${index}`, highlightQuery)}</h4>
+        );
       }
-      return <h5 key={index}>{renderInline(block.content, `heading-${index}`)}</h5>;
+      return <h5 key={index}>{renderInline(block.content, `heading-${index}`, highlightQuery)}</h5>;
     case "list": {
       const ListTag = block.ordered ? "ol" : "ul";
       return (
         <ListTag key={index}>
           {block.items.map((item, itemIndex) => (
-            <li key={itemIndex}>{renderInline(item, `list-${index}-${itemIndex}`)}</li>
+            <li key={itemIndex}>
+              {renderInline(item, `list-${index}-${itemIndex}`, highlightQuery)}
+            </li>
           ))}
         </ListTag>
       );
     }
     case "paragraph":
-      return <p key={index}>{renderInline(block.lines.join("\n"), `paragraph-${index}`)}</p>;
+      return (
+        <p key={index}>
+          {renderInline(block.lines.join("\n"), `paragraph-${index}`, highlightQuery)}
+        </p>
+      );
     case "table":
       return (
         <CopyableMarkdownBlock
@@ -349,7 +412,7 @@ function renderBlock(block: MarkdownBlock, index: number, uiLanguage: UiLanguage
           text={formatTableCopyText(block)}
           uiLanguage={uiLanguage}
         >
-          <MarkdownTable block={block} uiLanguage={uiLanguage} />
+          <MarkdownTable block={block} highlightQuery={highlightQuery} uiLanguage={uiLanguage} />
         </CopyableMarkdownBlock>
       );
     default:
@@ -387,6 +450,7 @@ function estimateTableColumnWidths(block: Extract<MarkdownBlock, { type: "table"
 
 function MarkdownTable(props: {
   block: Extract<MarkdownBlock, { type: "table" }>;
+  highlightQuery?: string;
   uiLanguage: UiLanguage;
 }) {
   const tt = (key: Parameters<typeof t>[1]) => t(props.uiLanguage, key);
@@ -484,7 +548,7 @@ function MarkdownTable(props: {
           <tr>
             {props.block.header.map((cell, cellIndex) => (
               <th key={cellIndex}>
-                {renderInline(cell, `table-${cellIndex}-head-${cellIndex}`)}
+                {renderInline(cell, `table-${cellIndex}-head-${cellIndex}`, props.highlightQuery)}
                 <span
                   aria-label={tt("resizeTableColumn")}
                   aria-orientation="vertical"
@@ -529,7 +593,11 @@ function MarkdownTable(props: {
             <tr key={rowIndex}>
               {row.map((cell, cellIndex) => (
                 <td key={cellIndex}>
-                  {renderInline(cell, `table-${cellIndex}-${rowIndex}-${cellIndex}`)}
+                  {renderInline(
+                    cell,
+                    `table-${cellIndex}-${rowIndex}-${cellIndex}`,
+                    props.highlightQuery,
+                  )}
                 </td>
               ))}
             </tr>
@@ -617,6 +685,7 @@ function useClipboardFeedback() {
 
 function MarkdownCodeBlock(props: {
   block: Extract<MarkdownBlock, { type: "code" }>;
+  highlightQuery?: string;
   uiLanguage: UiLanguage;
 }) {
   const language = props.block.language?.trim();
@@ -634,15 +703,20 @@ function MarkdownCodeBlock(props: {
       ) : null}
       <pre className="markdown-code-block">
         <code className="hljs" data-language={language}>
-          {highlighted.tokens.map((token, index) =>
-            token.className ? (
+          {highlighted.tokens.map((token, index) => {
+            const content = renderHighlightedText(
+              token.text,
+              `code-${index}-${token.className ?? "plain"}`,
+              props.highlightQuery,
+            );
+            return token.className ? (
               <span className={token.className} key={`${index}-${token.className}`}>
-                {token.text}
+                {content}
               </span>
             ) : (
-              token.text
-            ),
-          )}
+              content
+            );
+          })}
         </code>
       </pre>
       <div className="markdown-code-block-copy">
@@ -710,6 +784,7 @@ function cleanImageMarkers(content: string): string {
 function MarkdownMessage(props: {
   attachments?: SessionTranscriptAttachment[];
   content: string;
+  highlightQuery?: string;
   onPreviewAttachment: (attachment: SessionTranscriptAttachment) => void;
   uiLanguage: UiLanguage;
 }) {
@@ -726,7 +801,9 @@ function MarkdownMessage(props: {
       <div className="turn-body">
         {cleanedContent && (
           <div className="message-markdown-content">
-            {blocks.map((block, index) => renderBlock(block, index, props.uiLanguage))}
+            {blocks.map((block, index) =>
+              renderBlock(block, index, props.uiLanguage, props.highlightQuery),
+            )}
           </div>
         )}
         {props.attachments?.length ? (
@@ -1168,7 +1245,11 @@ function buildThinkingPreview(messages: SessionTranscriptEntry[]): string {
     .slice(0, 120);
 }
 
-function ThinkingMarkdown(props: { content: string; uiLanguage: UiLanguage }) {
+function ThinkingMarkdown(props: {
+  content: string;
+  highlightQuery?: string;
+  uiLanguage: UiLanguage;
+}) {
   const cleanedContent = useMemo(() => cleanImageMarkers(props.content), [props.content]);
   const blocks = useMemo(() => parseMarkdownBlocks(cleanedContent), [cleanedContent]);
   if (!cleanedContent) {
@@ -1177,7 +1258,9 @@ function ThinkingMarkdown(props: { content: string; uiLanguage: UiLanguage }) {
   return (
     <div className="message-markdown">
       <div className="message-markdown-content">
-        {blocks.map((block, index) => renderBlock(block, index, props.uiLanguage))}
+        {blocks.map((block, index) =>
+          renderBlock(block, index, props.uiLanguage, props.highlightQuery),
+        )}
       </div>
     </div>
   );
@@ -1321,39 +1404,78 @@ function ToolExecutionStep(props: {
   );
 }
 
+function thinkingStepEntryId(step: ThinkingStep): string | undefined {
+  if (step.type === "tool") {
+    return step.call?.id ?? step.output?.id;
+  }
+  return step.item.id;
+}
+
 function ThinkingStepCard(props: {
+  flashing: boolean;
+  highlightQuery?: string;
   step: ThinkingStep;
   uiLanguage: UiLanguage;
   onPreviewAttachment: (attachment: SessionTranscriptAttachment) => void;
 }) {
   const tt = (key: Parameters<typeof t>[1]) => t(props.uiLanguage, key);
+  const entryId = thinkingStepEntryId(props.step);
 
   if (props.step.type === "tool") {
-    return <ToolExecutionStep step={props.step} uiLanguage={props.uiLanguage} />;
+    return (
+      <div
+        className={props.flashing ? "thinking-step-tool-jump-flash" : undefined}
+        data-entry-id={entryId}
+      >
+        <ToolExecutionStep step={props.step} uiLanguage={props.uiLanguage} />
+      </div>
+    );
   }
 
   if (props.step.type === "reasoning") {
     return (
-      <div className="thinking-step thinking-step-reasoning">
+      <div
+        className={
+          props.flashing
+            ? "thinking-step thinking-step-reasoning entry-jump-flash"
+            : "thinking-step thinking-step-reasoning"
+        }
+        data-entry-id={entryId}
+      >
         <div className="thinking-step-header">
           <ReasoningIcon />
           <span>{tt("thinkingReasoning")}</span>
         </div>
         <div className="thinking-step-body thinking-markdown">
-          <ThinkingMarkdown content={props.step.item.content} uiLanguage={props.uiLanguage} />
+          <ThinkingMarkdown
+            content={props.step.item.content}
+            highlightQuery={props.highlightQuery}
+            uiLanguage={props.uiLanguage}
+          />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="thinking-step thinking-step-assistant">
+    <div
+      className={
+        props.flashing
+          ? "thinking-step thinking-step-assistant entry-jump-flash"
+          : "thinking-step thinking-step-assistant"
+      }
+      data-entry-id={entryId}
+    >
       <div className="thinking-step-header">
         <NoteIcon />
         <span>{tt("thinkingAssistantNote")}</span>
       </div>
       <div className="thinking-step-body thinking-markdown">
-        <ThinkingMarkdown content={props.step.item.content} uiLanguage={props.uiLanguage} />
+        <ThinkingMarkdown
+          content={props.step.item.content}
+          highlightQuery={props.highlightQuery}
+          uiLanguage={props.uiLanguage}
+        />
       </div>
     </div>
   );
@@ -1364,6 +1486,9 @@ function ThinkingChain(props: {
   uiLanguage: UiLanguage;
   onPreviewAttachment: (attachment: SessionTranscriptAttachment) => void;
   expanded: boolean;
+  flashEntryId?: string | null;
+  highlightEntryId?: string | null;
+  highlightQuery?: string;
   onToggle: () => void;
 }) {
   const tt = (key: Parameters<typeof t>[1]) => t(props.uiLanguage, key);
@@ -1411,6 +1536,12 @@ function ThinkingChain(props: {
         <div className="thinking-chain-content">
           {steps.map((step) => (
             <ThinkingStepCard
+              flashing={props.flashEntryId === thinkingStepEntryId(step)}
+              highlightQuery={
+                props.highlightEntryId === thinkingStepEntryId(step)
+                  ? props.highlightQuery
+                  : undefined
+              }
               key={step.key}
               onPreviewAttachment={props.onPreviewAttachment}
               step={step}
@@ -1425,6 +1556,7 @@ function ThinkingChain(props: {
 
 export function TranscriptPanel(props: {
   detail: SessionDetail;
+  jumpTarget?: { entryId: string; query: string; requestId: number } | null;
   transcriptRefreshToken?: number;
   uiLanguage: UiLanguage;
 }) {
@@ -1440,13 +1572,20 @@ export function TranscriptPanel(props: {
   const [activePromptId, setActivePromptId] = useState<string | null>(null);
   const [jumpingPromptId, setJumpingPromptId] = useState<string | null>(null);
   const [pendingJumpPromptId, setPendingJumpPromptId] = useState<string | null>(null);
+  const [pendingEntryId, setPendingEntryId] = useState<string | null>(null);
   const [pendingScrollToTop, setPendingScrollToTop] = useState(false);
-  const [flashPrompt, setFlashPrompt] = useState<{ id: string; token: number } | null>(null);
+  const [flashEntry, setFlashEntry] = useState<{ id: string; token: number } | null>(null);
+  const [searchHighlight, setSearchHighlight] = useState<{
+    entryId: string;
+    query: string;
+  } | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const previousScrollHeightRef = useRef<number>(0);
   const scrollToBottomRef = useRef(true);
   const suppressScrollSpyUntilRef = useRef(0);
   const isJumpingPromptRef = useRef(false);
+  const isJumpingEntryRef = useRef(false);
+  const lastJumpRequestRef = useRef<number | null>(null);
   const flashCounterRef = useRef(0);
   const minimapLayout = usePromptMinimapLayout();
 
@@ -1454,13 +1593,29 @@ export function TranscriptPanel(props: {
     scrollToBottomRef.current = true;
     previousScrollHeightRef.current = 0;
     isJumpingPromptRef.current = false;
+    isJumpingEntryRef.current = false;
     suppressScrollSpyUntilRef.current = 0;
     setActivePromptId(null);
     setJumpingPromptId(null);
     setPendingJumpPromptId(null);
+    setPendingEntryId(null);
     setPendingScrollToTop(false);
-    setFlashPrompt(null);
+    setFlashEntry(null);
+    setSearchHighlight(null);
   }, [props.detail.threadId]);
+
+  useEffect(() => {
+    const target = props.jumpTarget;
+    if (!target || lastJumpRequestRef.current === target.requestId) {
+      return;
+    }
+    lastJumpRequestRef.current = target.requestId;
+    scrollToBottomRef.current = false;
+    setSearchHighlight(
+      target.query.trim() ? { entryId: target.entryId, query: target.query.trim() } : null,
+    );
+    setPendingEntryId(target.entryId);
+  }, [props.jumpTarget]);
 
   useEffect(() => {
     let active = true;
@@ -1565,26 +1720,34 @@ export function TranscriptPanel(props: {
   );
   const isLoadingEarlierRef = useRef(false);
 
-  const scrollToPromptElement = useCallback((promptId: string): boolean => {
+  const scrollToEntryElement = useCallback((entryId: string, center?: boolean): boolean => {
     const container = messagesContainerRef.current;
     if (!container) {
       return false;
     }
 
-    const node = findPromptElement(container, promptId);
+    const node = findEntryElement(container, entryId);
     if (!node) {
       return false;
     }
 
+    if (node.dataset.promptId) {
+      setActivePromptId(node.dataset.promptId);
+    }
     suppressScrollSpyUntilRef.current = Date.now() + PROMPT_SPY_SUPPRESS_MS;
     flashCounterRef.current += 1;
-    setFlashPrompt({ id: promptId, token: flashCounterRef.current });
+    setFlashEntry({ id: entryId, token: flashCounterRef.current });
     node.scrollIntoView({
-      block: "start",
+      block: center ? "center" : "start",
       behavior: prefersReducedMotion() ? "auto" : "smooth",
     });
     return true;
   }, []);
+
+  const scrollToPromptElement = useCallback(
+    (promptId: string): boolean => scrollToEntryElement(promptId),
+    [scrollToEntryElement],
+  );
 
   const jumpToPrompt = useCallback(
     async (promptId: string) => {
@@ -1644,6 +1807,62 @@ export function TranscriptPanel(props: {
       }
     },
     [loading, pageState, props.detail.threadId, scrollToPromptElement],
+  );
+
+  const loadUntilEntry = useCallback(
+    async (entryId: string) => {
+      if (
+        isJumpingPromptRef.current ||
+        isJumpingEntryRef.current ||
+        loading ||
+        !pageState?.hasMore
+      ) {
+        return;
+      }
+
+      isJumpingEntryRef.current = true;
+      setLoading(true);
+      setError(null);
+
+      try {
+        let currentPage = pageState.page;
+        let hasMore: boolean = pageState.hasMore;
+        let lastPage = pageState;
+        const collected: SessionTranscriptEntry[] = [];
+        let found = false;
+
+        while (hasMore && !found) {
+          const nextPage = await fetchSessionTranscript(props.detail.threadId, {
+            page: currentPage + 1,
+            pageSize: pageState.pageSize,
+            includeHidden: false,
+            role: "all",
+          });
+          const nextItems = nextPage.items.filter(isVisibleTranscriptEntry);
+          if (nextItems.length > 0) {
+            collected.unshift(...nextItems);
+          }
+          if (nextItems.some((item) => item.id === entryId)) {
+            found = true;
+          }
+          currentPage = nextPage.page;
+          hasMore = nextPage.hasMore;
+          lastPage = nextPage;
+        }
+
+        if (collected.length > 0) {
+          setItems((previous) => [...collected, ...previous]);
+          setPageState(lastPage);
+        }
+      } catch (nextError) {
+        setError(readableError(nextError, "Failed to load transcript"));
+        setPendingEntryId(null);
+      } finally {
+        setLoading(false);
+        isJumpingEntryRef.current = false;
+      }
+    },
+    [loading, pageState, props.detail.threadId],
   );
 
   const handleHighlightPrompt = useCallback((promptId: string) => {
@@ -1746,18 +1965,18 @@ export function TranscriptPanel(props: {
   }, []);
 
   useEffect(() => {
-    if (!flashPrompt) {
+    if (!flashEntry) {
       return;
     }
 
     const timer = window.setTimeout(() => {
-      setFlashPrompt((previous) => (previous?.token === flashPrompt.token ? null : previous));
+      setFlashEntry((previous) => (previous?.token === flashEntry.token ? null : previous));
     }, PROMPT_JUMP_FLASH_MS);
 
     return () => {
       window.clearTimeout(timer);
     };
-  }, [flashPrompt]);
+  }, [flashEntry]);
 
   useEffect(() => {
     if (!pendingJumpPromptId) {
@@ -1776,6 +1995,68 @@ export function TranscriptPanel(props: {
       cancelAnimationFrame(frame);
     };
   }, [items, pendingJumpPromptId, scrollToPromptElement]);
+
+  useEffect(() => {
+    if (!pendingEntryId || loading || !pageState) {
+      return;
+    }
+
+    const entryLoaded = items.some((item) => item.id === pendingEntryId);
+    if (!entryLoaded) {
+      if (pageState.hasMore) {
+        void loadUntilEntry(pendingEntryId);
+      } else {
+        setPendingEntryId(null);
+      }
+      return;
+    }
+
+    const containingGroup = messageGroups.find(
+      (group) =>
+        group.type === "thinking" &&
+        group.messages.some((message) => message.id === pendingEntryId),
+    );
+    if (containingGroup && !expandedGroups.has(containingGroup.id)) {
+      setExpandedGroups((previous) => {
+        if (previous.has(containingGroup.id)) {
+          return previous;
+        }
+        const next = new Set(previous);
+        next.add(containingGroup.id);
+        return next;
+      });
+      return;
+    }
+
+    let attempts = 0;
+    let frame = 0;
+    const tryScroll = () => {
+      if (scrollToEntryElement(pendingEntryId, true)) {
+        setPendingEntryId(null);
+        return;
+      }
+      attempts += 1;
+      if (attempts < 10) {
+        frame = requestAnimationFrame(tryScroll);
+      } else {
+        setPendingEntryId(null);
+      }
+    };
+    frame = requestAnimationFrame(tryScroll);
+
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [
+    expandedGroups,
+    items,
+    loadUntilEntry,
+    loading,
+    messageGroups,
+    pageState,
+    pendingEntryId,
+    scrollToEntryElement,
+  ]);
 
   useEffect(() => {
     if (!pendingScrollToTop) {
@@ -1927,7 +2208,10 @@ export function TranscriptPanel(props: {
                 return (
                   <ThinkingChain
                     expanded={expandedGroups.has(group.id)}
+                    flashEntryId={flashEntry?.id}
                     group={group}
+                    highlightEntryId={searchHighlight?.entryId}
+                    highlightQuery={searchHighlight?.query}
                     key={group.id}
                     onPreviewAttachment={setPreviewedAttachment}
                     onToggle={() => toggleGroup(group.id)}
@@ -1937,11 +2221,12 @@ export function TranscriptPanel(props: {
               }
 
               return group.messages.map((item) => {
-                const isFlashing = flashPrompt?.id === item.id;
+                const isFlashing = flashEntry?.id === item.id;
 
                 return (
                   <article
                     className={isFlashing ? "message-turn prompt-jump-flash" : "message-turn"}
+                    data-entry-id={item.id}
                     data-prompt-id={item.role === "user" ? item.id : undefined}
                     data-role={item.role}
                     key={item.id}
@@ -1949,6 +2234,9 @@ export function TranscriptPanel(props: {
                     <MarkdownMessage
                       attachments={item.attachments}
                       content={item.content}
+                      highlightQuery={
+                        searchHighlight?.entryId === item.id ? searchHighlight.query : undefined
+                      }
                       onPreviewAttachment={setPreviewedAttachment}
                       uiLanguage={props.uiLanguage}
                     />

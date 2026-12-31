@@ -26,11 +26,12 @@ export function SessionBrowser(props: {
   actionLabel: string | null;
   error: string | null;
   transcriptRefreshToken: number;
+  transcriptJumpTarget?: { entryId: string; query: string; requestId: number } | null;
   uiLanguage: UiLanguage;
   themeMode: ThemeMode;
   onSearchChange: (value: string) => void;
   onRefresh: () => void;
-  onSelectSession: (threadId: string) => void;
+  onSelectSession: (threadId: string, targetEntryId?: string) => void;
   onCopySessionId: (threadId: string) => void | Promise<void>;
   onDeleteSession: (threadId: string) => boolean | Promise<boolean>;
   onExitFocusMode: () => void;
@@ -168,6 +169,7 @@ export function SessionBrowser(props: {
                   ) : null}
                   <TranscriptPanel
                     detail={props.detail}
+                    jumpTarget={props.transcriptJumpTarget}
                     transcriptRefreshToken={props.transcriptRefreshToken}
                     uiLanguage={props.uiLanguage}
                   />

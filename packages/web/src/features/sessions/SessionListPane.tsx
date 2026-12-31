@@ -51,7 +51,7 @@ export function SessionListPane(props: {
   onSearchChange: (value: string) => void;
   onRefresh: () => void;
   onToggleSessionPane: () => void;
-  onSelectSession: (threadId: string) => void;
+  onSelectSession: (threadId: string, targetEntryId?: string) => void;
   onCopySessionId: (threadId: string) => void | Promise<void>;
   onDeleteSession: (threadId: string) => boolean | Promise<boolean>;
 }) {
@@ -561,7 +561,7 @@ export function SessionListPane(props: {
                       onClick={() =>
                         React.startTransition(() => {
                           addAppTransitionType("nav-forward");
-                          props.onSelectSession(session.threadId);
+                          props.onSelectSession(session.threadId, session.searchMatch?.entryId);
                         })
                       }
                       onKeyDown={(event) => handleSessionItemKeyDown(event, session.threadId)}

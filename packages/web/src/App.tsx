@@ -9,6 +9,13 @@ import { ALL_WORKSPACES_ID, useControlDeckState } from "./useControlDeckState.js
 
 export function App() {
   const state = useControlDeckState();
+  const [transcriptJumpTarget, setTranscriptJumpTarget] = React.useState<{
+    threadId: string;
+    entryId: string;
+    query: string;
+    requestId: number;
+  } | null>(null);
+  const transcriptJumpRequestIdRef = React.useRef(0);
   const paneLayout = usePaneLayoutState({
     tab: state.tab,
     selectedId: state.selectedId,
@@ -25,6 +32,24 @@ export function App() {
       state.setSelectedWorkspaceId(ALL_WORKSPACES_ID);
     }
   }, [state.selectedWorkspaceId, state.setSelectedWorkspaceId]);
+
+  const handleSelectSession = React.useCallback(
+    (threadId: string, targetEntryId?: string) => {
+      if (targetEntryId) {
+        transcriptJumpRequestIdRef.current += 1;
+        setTranscriptJumpTarget({
+          threadId,
+          entryId: targetEntryId,
+          query: state.search.trim(),
+          requestId: transcriptJumpRequestIdRef.current,
+        });
+      } else {
+        setTranscriptJumpTarget(null);
+      }
+      state.setSelectedId(threadId);
+    },
+    [state],
+  );
 
   const handleCopySessionId = React.useCallback(
     async (threadId: string) => {
@@ -73,7 +98,7 @@ export function App() {
           onRefresh={() => void state.refreshCurrentView()}
           onRename={(name) => state.actions.rename(name)}
           onSearchChange={state.setSearch}
-          onSelectSession={(threadId) => state.setSelectedId(threadId)}
+          onSelectSession={handleSelectSession}
           onSessionPaneWidthChange={paneLayout.handleSessionPaneWidthChange}
           onStartSessionResize={paneLayout.startSessionResize}
           onToggleThemeMode={theme.toggleThemeMode}
@@ -85,6 +110,11 @@ export function App() {
           sessions={state.sessions}
           themeMode={theme.themeMode}
           transcriptRefreshToken={state.transcriptRefreshToken}
+          transcriptJumpTarget={
+            transcriptJumpTarget && transcriptJumpTarget.threadId === state.detail?.threadId
+              ? transcriptJumpTarget
+              : null
+          }
           uiLanguage={uiLanguage}
         />
       </main>
